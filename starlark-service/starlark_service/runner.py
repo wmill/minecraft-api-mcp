@@ -17,7 +17,6 @@ import dataclasses
 import json
 import shutil
 import sys
-from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -95,6 +94,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
     try:
         result = build_source(
             request["source"],
+            max_root_volume=limits["max_root_volume"],
             entry=request.get("entry", "build"),
             props=request.get("props") or {},
             root_size=Point(*root_size) if root_size else None,
@@ -105,14 +105,11 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         )
     except BuildError as exc:
         kind = "starlark_error" if any(d.code == "starlark_error" for d in exc.diagnostics) else "build_error"
+        if any(d.code == "resource_limit" for d in exc.diagnostics):
+            kind = "resource_limit"
         return _failure(kind, [_diagnostic_dict(d) for d in exc.diagnostics])
 
     size = result.volume.bounds.size
-    if size.x * size.y * size.z > limits["max_root_volume"]:
-        return _limit_failure(
-            f"root volume {size.x}x{size.y}x{size.z} exceeds the maximum of "
-            f"{limits['max_root_volume']} blocks; build a smaller structure"
-        )
 
     stages = getattr(result, "stages", [])
     stage_dir = stages_dir(output_path)
@@ -139,7 +136,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
             f"{limits['max_nbt_bytes']}; build a smaller or less varied structure"
         )
 
-    counts = Counter(voxel.block.block_type for voxel in result.volume.voxels.values())
+    summary = result.summary()
     staging: dict[str, Any] = {}
     if stage_info:
         delay = result.metadata.stage_delay_ticks
@@ -149,15 +146,10 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         **staging,
         "ok": True,
         "size": size.to_list(),
-        "block_count": len(result.volume.voxels),
-        "entity_count": len(result.volume.entities),
+        **summary,
         "ground_level": result.metadata.ground_level,
         "y_offset": result.metadata.y_offset,
         "nbt_bytes": nbt_bytes,
-        "palette": [
-            {"block": block, "count": count}
-            for block, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:20]
-        ],
     }
 
 

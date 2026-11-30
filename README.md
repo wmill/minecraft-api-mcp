@@ -331,6 +331,18 @@ uv run pytest                    # service tests
 
 Settings come from environment variables or `starlark-service/.env`; see `starlark_service/config.py` and `CLAUDE.md` for the full list (`STARLARK_BUILD_TIMEOUT_S`, `STARLARK_BUILD_MEMORY_MB`, `STARLARK_CACHE_MAX_BYTES`, `STARLARK_LIBRARY_DIR`, `STARLARK_PREVIEW_TIMEOUT_S`, ...). Keep `STARLARK_BUILD_MEMORY_MB` at 1024 or above: the Rust starlark runtime reserves about 1GB up front and every build aborts under a smaller cap.
 
+The configured root-volume limit is enforced by the Rust compiler before layout
+or block expansion. Fill/carve bounds are checked before allocating their writes,
+including component offsets and rotations. Invalid geometry returns `build_error`;
+an oversized root returns `resource_limit`. Root-size integers must fit signed
+32-bit values; integers anywhere in props must fit signed 64-bit values. Out-of-range
+inputs return structured diagnostics rather than worker crashes. Successful response
+counts and palettes are calculated in Rust without creating Python voxel objects.
+Defaults and staged placement behavior are unchanged. There is no cumulative
+block-write cap: timeout and memory guards still bound expensive valid scripts.
+Rebuild the Starlark service image to include the updated Rust extension; the
+compiler fingerprint invalidates existing artifact cache keys automatically.
+
 Useful endpoints:
 
 - `GET http://localhost:7090/health`
