@@ -361,6 +361,72 @@ def test_slab_previews_show_height(config):
     assert sum(top.getpixel((tw // 4, th // 2))) < sum(top.getpixel((3 * tw // 4, th // 2)))
 
 
+# DoorBlock/TrapdoorBlock outline shapes from 1.21.7: the panel for direction d is the NORTH
+# shape z 13..16 turned to d, so as [x, z] half-cells: north -> south half, east -> west half, ...
+_PANEL_HALF = {"north": (slice(None), 1), "south": (slice(None), 0), "east": (0, slice(None)), "west": (1, slice(None))}
+# DoorBlock.getOutlineShape: open doors turn counter-clockwise for a right hinge, clockwise otherwise.
+_OPEN_DOOR = {("south", "right"): "east", ("south", "left"): "west", ("north", "right"): "west",
+              ("north", "left"): "east", ("east", "right"): "north", ("east", "left"): "south",
+              ("west", "right"): "south", ("west", "left"): "north"}
+
+
+def _panel_mask(direction: str) -> np.ndarray:
+    expected = np.zeros((2, 2, 2), dtype=bool)
+    qx, qz = _PANEL_HALF[direction]
+    expected[qx, :, qz] = True
+    return expected
+
+
+@pytest.mark.parametrize("hinge", ["left", "right"])
+@pytest.mark.parametrize("open_", ["false", "true"])
+@pytest.mark.parametrize("facing", ["north", "south", "east", "west"])
+def test_door_octants_match_minecraft(facing, open_, hinge):
+    mask = render.door_octants({"facing": facing, "open": open_, "hinge": hinge, "half": "lower"})
+    direction = _OPEN_DOOR[facing, hinge] if open_ == "true" else facing
+    assert (mask == _panel_mask(direction)).all()
+
+
+@pytest.mark.parametrize("facing", ["north", "south", "east", "west"])
+def test_trapdoor_octants_match_minecraft(facing):
+    assert (render.trapdoor_octants({"facing": facing, "open": "true"}) == _panel_mask(facing)).all()
+    for half, layer in (("bottom", 0), ("top", 1)):
+        closed = render.trapdoor_octants({"facing": facing, "open": "false", "half": half})
+        assert closed[:, layer, :].all() and not closed[:, 1 - layer, :].any()
+
+
+def test_block_shapes_picks_doors_and_trapdoors():
+    grid = np.zeros((1, 1, 1), dtype=np.int16)
+    palette = ["minecraft:oak_door", "minecraft:spruce_trapdoor", "minecraft:oak_planks"]
+    states = [{"facing": "north", "half": "lower"}, {"facing": "south", "open": "true"}, {}]
+    shapes = render.block_shapes(Structure(grid.shape, palette, grid), states)
+    assert sorted(shapes) == [0, 1]
+    assert (shapes[0] == _panel_mask("north")).all()
+
+
+def _door_source(facing: str) -> str:
+    state = '{"facing": "%s", "hinge": "left", "open": "false", "powered": "false", "half": "%s"}'
+    return (
+        "def build():\n"
+        '    return component(name="Door", props={}, min_size=[1, 2, 1], body=group([\n'
+        f'        place_block([0, 0, 0], block("minecraft:oak_door", {state % (facing, "lower")})),\n'
+        f'        place_block([0, 1, 0], block("minecraft:oak_door", {state % (facing, "upper")})),\n'
+        "    ]))\n"
+    )
+
+
+@pytest.mark.parametrize("facing, filled_row, empty_row", [("north", 56, 8), ("south", 8, 56)])
+def test_door_previews_show_which_face_the_panel_hugs(config, facing, filled_row, empty_row):
+    # From above, a north-facing door's panel is in the south half of its cell, and vice versa.
+    client = TestClient(create_app(config))
+    result = client.post("/build", json={"source": _door_source(facing)}).json()
+    assert result["ok"] is True, result
+    artifact = result["artifact_id"]
+    top = png(client.get(f"/artifacts/{artifact}/images/top", params={"max_px": 64, "annotate": False}))
+    bg = top.getpixel((0, empty_row))
+    assert top.getpixel((32, filled_row)) != bg
+    assert top.getpixel((32, empty_row)) == bg
+
+
 def _ortho(grid: np.ndarray, view: str, scale: int = 8) -> Image.Image:
     structure = Structure(grid.shape, ["minecraft:stone"], grid)
     return render.render_ortho(structure, view, scale=scale)

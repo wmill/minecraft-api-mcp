@@ -6,12 +6,15 @@ that remove the part of the structure facing the camera, orthographic sections
 with depth fading, per-storey floor detection, and a background colour chosen
 per artifact to contrast with its visible blocks.
 
-Stairs and slabs are drawn with their real shape: nbt-image-gen's loader keeps
-only block names, so block states are read separately (`load_block_states`) and
-any build containing them is rendered on a grid refined to half-block resolution
-(`refine`), where each keeps only the octants Minecraft's collision shape fills.
-That makes a stair's `facing` (the side of the tall back step), `half` and corner
-`shape`, and a slab's `type` (bottom/top), visible in every view.
+Stairs, slabs, doors and trapdoors are drawn with their real shape: nbt-image-gen's
+loader keeps only block names, so block states are read separately
+(`load_block_states`) and any build containing them is rendered on a grid refined
+to half-block resolution (`refine`), where each keeps only the octants Minecraft's
+outline shape fills. That makes a stair's `facing` (the side of the tall back
+step), `half` and corner `shape`, a slab's `type` (bottom/top), and which face of
+its cell a door or trapdoor panel hugs (flush with a wall's outside or recessed),
+visible in every view. Door and trapdoor panels are 3/16 of a block thick, so they
+are drawn half a block thick: exaggerated, but on the right side.
 
 Grids are indexed [x, y, z] in structure-local coordinates, AIR where empty.
 """
@@ -131,6 +134,39 @@ def slab_octants(props: dict[str, str]) -> np.ndarray | None:
     return mask
 
 
+def _panel(side: str) -> np.ndarray:
+    """[x, y, z] octants of a full-height panel against the given horizontal face of the cell."""
+    mask = np.zeros((2, 2, 2), dtype=bool)
+    for qx, qz in _quarters(side):
+        mask[qx, :, qz] = True
+    return mask
+
+
+def door_octants(props: dict[str, str]) -> np.ndarray | None:
+    """[x, y, z] occupancy of a door half, matching DoorBlock's outline shape (1.21).
+
+    The panel hugs the face opposite its direction: `facing` when closed, and when open
+    `facing` turned counter-clockwise for a right hinge, clockwise otherwise.
+    """
+    facing = props.get("facing", "north")
+    if facing not in HORIZONTAL:
+        return None
+    if props.get("open") == "true":
+        facing = CCW[facing] if props.get("hinge") == "right" else CW[facing]
+    return _panel(CCW[CCW[facing]])
+
+
+def trapdoor_octants(props: dict[str, str]) -> np.ndarray | None:
+    """[x, y, z] occupancy of a trapdoor, matching TrapdoorBlock's outline shape (1.21).
+
+    Open, a panel against the face opposite `facing`; closed, a slab in its `half`.
+    """
+    if props.get("open") == "true":
+        facing = props.get("facing", "north")
+        return _panel(CCW[CCW[facing]]) if facing in HORIZONTAL else None
+    return slab_octants({"type": "top" if props.get("half") == "top" else "bottom"})
+
+
 def block_shapes(structure: Structure, states: list[dict[str, str]]) -> Shapes:
     """Palette index -> octant mask for every palette entry drawn at sub-block detail."""
     shapes: Shapes = {}
@@ -139,6 +175,10 @@ def block_shapes(structure: Structure, states: list[dict[str, str]]) -> Shapes:
             mask = stair_octants(props)
         elif name.endswith("_slab"):
             mask = slab_octants(props)
+        elif name.endswith("_trapdoor"):
+            mask = trapdoor_octants(props)
+        elif name.endswith("_door"):
+            mask = door_octants(props)
         else:
             continue
         if mask is not None:

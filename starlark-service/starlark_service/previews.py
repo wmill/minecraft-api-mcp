@@ -34,7 +34,7 @@ FLOORS = "floors"
 CUT_VIEWS = (SHEET, "iso", SECTION)
 AXES = ("x", "y", "z")
 # Bumped when base renders change; older preview directories are re-rendered on next request.
-PREVIEW_VERSION = 6
+PREVIEW_VERSION = 7
 TOP_HEIGHTS = "top_heights.npy"
 MIN_PX, MAX_PX = 64, 1024
 DEFAULT_VIEW_PX = 768
