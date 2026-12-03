@@ -68,3 +68,6 @@ schematic-service-data/
 
 # starlark build service artifact cache
 starlark-service-data/
+
+# antigravity .agents local config
+.agents/
