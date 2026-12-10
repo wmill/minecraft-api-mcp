@@ -57,4 +57,31 @@ class SurveyOccupancyTest {
         assertThat(result.total()).isEqualTo(1);
         assertThat(result.entries().getFirst().get("name")).isEqualTo("neighbour");
     }
+
+    @Test void buildFootprintsAreTaskBoxesOfBuildsStillInTheWorld() throws Exception {
+        var service = new SurveyOccupancy();
+        var bounds = new AreaBounds(0, -64, 0, 99, 319, 99);
+        assertThat(service.buildFootprints("world", bounds).status()).isEqualTo("unavailable");
+        var builds = mock(BuildRepository.class);
+        var tasks = mock(ca.waltermiller.mcpapi.buildtask.repository.TaskRepository.class);
+        Build standing = new Build("standing", "", "world");
+        Build undone = new Build("undone", "", "world");
+        undone.setStatus(ca.waltermiller.mcpapi.buildtask.model.BuildStatus.REVERTED);
+        when(builds.findByLocationIntersection(eq("world"), any())).thenReturn(java.util.List.of(standing, undone));
+        var kept = new ca.waltermiller.mcpapi.buildtask.model.BuildTask();
+        kept.setBuildId(standing.getId());
+        kept.setCoordinates(new ca.waltermiller.mcpapi.buildtask.model.BoundingBox(1, 60, 2, 5, 70, 8));
+        var dropped = new ca.waltermiller.mcpapi.buildtask.model.BuildTask();
+        dropped.setBuildId(undone.getId());
+        dropped.setCoordinates(new ca.waltermiller.mcpapi.buildtask.model.BoundingBox(20, 60, 20, 30, 70, 30));
+        when(tasks.findByLocationIntersection(eq("world"), any())).thenReturn(java.util.List.of(kept, dropped));
+        service.setBuildRepository(builds);
+        service.setTaskRepository(tasks);
+        var footprints = service.buildFootprints("world", bounds);
+        assertThat(footprints.status()).isEqualTo("available");
+        assertThat(footprints.builds()).isEqualTo(1);
+        assertThat(footprints.boxes()).containsExactly(new PlotFinder.Obstacle(1, 2, 5, 8));
+        when(tasks.findByLocationIntersection(any(), any())).thenThrow(new SQLException("offline"));
+        assertThat(service.buildFootprints("world", bounds).status()).isEqualTo("unavailable");
+    }
 }

@@ -93,6 +93,28 @@ public final class SiteSurvey {
         return summarize(world, bounds, columns);
     }
 
+    /**
+     * Columns of a width x depth area at (minX, minZ), [x][z]; null where the chunk is not loaded (never loads
+     * chunks). For plot searches, which tolerate partly loaded areas.
+     */
+    public static Column[][] sampleLoaded(Terrain terrain, int minX, int minZ, int width, int depth) {
+        if (terrain.ceiling()) {
+            throw new SurveyException("ceiling_dimension", "Surface surveys do not support ceiling dimensions", List.of());
+        }
+        Column[][] columns = new Column[width][depth];
+        Map<Long, Boolean> loaded = new java.util.HashMap<>();
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+                int wx = minX + x, wz = minZ + z;
+                long chunk = ((long) (wx >> 4) << 32) ^ ((wz >> 4) & 0xffffffffL);
+                if (loaded.computeIfAbsent(chunk, c -> terrain.chunkLoaded(wx >> 4, wz >> 4))) {
+                    columns[x][z] = sample(terrain, wx, wz);
+                }
+            }
+        }
+        return columns;
+    }
+
     static Column sample(Terrain terrain, int x, int z) {
         int top = Math.min(terrain.surfaceY(x, z) - 1, terrain.topYInclusive());
         boolean water = false, lava = false, vegetation = false;

@@ -38,6 +38,7 @@ TOOL_HANDLERS: dict[str, ToolHandler] = {
     "fill_box": blocks.handle_fill_box,
     "get_heightmap": blocks.handle_get_heightmap,
     "survey_site": survey.handle_survey_site,
+    "find_plot": survey.handle_find_plot,
     "check_access": access.handle_check_access,
     "render_region": render.handle_render_region,
     "summarize_heightmap": blocks.handle_summarize_heightmap,
