@@ -18,6 +18,26 @@ class Placement(BaseModel):
     dry_run: bool = Field(default=False, description="Report what placement would overwrite without changing the world.")
 
 
+class GroundSpec(BaseModel):
+    """Survey the build's footprint and pass the terrain heights to the entry function as a prop."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    prop: str = Field(default="ground", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$",
+                      description="Entry-function parameter that receives the grid (default 'ground').")
+    x: int | None = Field(default=None, description="World X of local x=0. Defaults to placement.x.")
+    z: int | None = Field(default=None, description="World Z of local z=0. Defaults to placement.z.")
+    y: int | None = Field(default=None, description=(
+        "Reference walking-plane Y the heights are relative to. Defaults to placement.y, else the "
+        "footprint's median ground; place at this y so the heights line up."))
+    width: int | None = Field(default=None, ge=1, description=(
+        "Local X extent to survey. Defaults to root_size, then props width/length, then the size the "
+        "script builds without the grid."))
+    length: int | None = Field(default=None, ge=1, description="Local Z extent to survey (see width).")
+    world: str | None = Field(default=None, description="World to survey. Defaults to placement.world, else the overworld.")
+    rotation: Literal["NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"] | None = Field(
+        default=None, description="Rotation the artifact will be placed with. Defaults to placement.rotation, else NONE.")
+
+
 class DiagnosticGroup(BaseModel):
     code: str
     message: str
@@ -69,6 +89,8 @@ class StarlarkResult(BaseModel):
     stages: list[dict[str, Any]] | None = None
     stage_delay_ticks: int | None = None
     placement: PlacementResult | None = None
+    # build_starlark_structure(ground=...): where the terrain grid came from, never the grid itself.
+    ground: dict[str, Any] | None = None
     error_kind: str | None = None
     lock_error: dict[str, Any] | None = None
     message: str | None = None

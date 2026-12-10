@@ -50,6 +50,10 @@ public final class SiteSurveyEndpoint {
                 if (body.hasNonNull("lock_id") && (!body.get("lock_id").isTextual() || body.get("lock_id").asText().isEmpty())) {
                     throw new IllegalArgumentException("lock_id must be a non-empty string");
                 }
+                if (body.has("include_grid") && !body.get("include_grid").isBoolean()) {
+                    throw new IllegalArgumentException("include_grid must be a boolean");
+                }
+                boolean includeGrid = body.path("include_grid").asBoolean(false);
                 // The caller's own reservation: reported separately instead of as an overlap.
                 String ownLockId = body.hasNonNull("lock_id") ? body.get("lock_id").asText() : null;
                 var bounds = SiteSurvey.Footprint.of(body.get("x1").intValue(), body.get("z1").intValue(),
@@ -91,6 +95,7 @@ public final class SiteSurveyEndpoint {
                 response.put("reservations", sample.reservations());
                 if (ownLockId != null) response.put("own_reservation", sample.ownReservation());
                 response.put("builds", occupancy.builds(result.world(), sample.volume()));
+                if (includeGrid) response.put("ground_grid", result.grid());
                 response.put("limitations", "Surface observations, not a reservation or proof of unused land. Logs/leaves may be construction; roofs may count as ground. Cut/fill excludes vegetation removal, drainage, cavities and material suitability. Coverage is limited to the sampled surface columns.");
                 ctx.json(response);
             } catch (ExecutionException e) {

@@ -44,6 +44,22 @@ class SiteSurveyTest {
         assertThat(result.slope()).isEqualTo(new SiteSurvey.Slope(4, 5.0, 10));
     }
 
+    @Test void gridHoldsWalkingYPerColumnIndexedFromTheMinimumCorner() {
+        var terrain = new Terrain() {
+            public int surfaceY(int x, int z) { return 60 + (x - 10) + 2 * (z - 20); }
+            public SiteSurvey.Cell cell(int x, int y, int z) {
+                // One column has a non-full top surface, so it stays unresolved (null).
+                return x == 12 && z == 21 ? new SiteSurvey.Cell(false, false, false, false, true, false) : SOLID;
+            }
+        };
+        var result = SiteSurvey.survey("world", SiteSurvey.Footprint.of(12, 21, 10, 20), terrain);
+        assertThat(result.grid().length).isEqualTo(3);
+        assertThat(result.grid()[0].length).isEqualTo(2);
+        assertThat(result.grid()[0]).containsExactly(60, 62);
+        assertThat(result.grid()[1]).containsExactly(61, 63);
+        assertThat(result.grid()[2]).containsExactly(62, null);
+    }
+
     @Test void skipsLeavesLogsAndPlantsButCountsWaterloggedVegetation() {
         var terrain = new Terrain() {
             public SiteSurvey.Cell cell(int x, int y, int z) {

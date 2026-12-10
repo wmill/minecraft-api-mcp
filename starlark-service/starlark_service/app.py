@@ -141,11 +141,19 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
             source = path.read_text(encoding="utf-8")
             entry = entry or built["entry"]
             props = built["props"] if props is None else props
+        # Site-specific grids (e.g. a `ground` heightmap) never go into the library: the saved version
+        # is built and recorded without them, so the entry must default them (ground=None).
+        props, dropped = library.strip_grid_props(props)
 
         # Only scripts that build are saved, so every library version is placeable and loadable.
         result = await run_build(BuildRequest(source=source, entry=entry or "build",
-                                              props=props or {}, root_size=request.root_size))
+                                              props=props, root_size=request.root_size))
         if not result["ok"]:
+            if dropped:
+                note = (f"Saved scripts are built without grid props ({', '.join(dropped)}); if the build "
+                        f"needs them, give the entry a default, e.g. {dropped[0]}=None, so it builds flat.")
+                result = {**result, "dropped_props": dropped,
+                          "hint": f"{result['hint']} {note}" if result.get("hint") else note}
             return result
         async with library_lock:
             with library_errors():
@@ -166,6 +174,7 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
             "signatures": record.get("signatures", {}),
             "params": record["params"],
             "size": record["size"],
+            **({"dropped_props": dropped} if dropped else {}),
         }
 
     @app.get("/library/search")

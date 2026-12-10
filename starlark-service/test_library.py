@@ -149,3 +149,49 @@ def test_analyze_source_fallback_without_python_syntax():
     assert info["exports"] == ["Hut"]
     assert info["signatures"] == {"Hut": "Hut(w)"}
     assert info["loads"] == ["lib/roofs.star:HipRoof"]
+
+
+GROUND_SOURCE = (
+    "def build(ground=None, height=2, marks=[]):\n"
+    "    lift = 0 if ground == None else ground[0][0]\n"
+    '    return component(name="Post", props={}, min_size=[1, height + lift, 1],\n'
+    '                     body=fill_region([0, 0, 0], [1, height + lift, 1], block("minecraft:oak_log")))\n'
+)
+
+
+def test_save_drops_grid_props_and_records_the_flat_build(config):
+    client = TestClient(create_app(config))
+    built = client.post("/build", json={"source": GROUND_SOURCE, "props": {"ground": [[3, 4], [5, 6]], "height": 2}}).json()
+    assert built["ok"] is True and built["size"] == [1, 5, 1]
+    result = client.post("/library", json={"name": "post", "artifact_id": built["artifact_id"],
+                                           "title": "Post", "description": "a post"}).json()
+    assert result["ok"] is True
+    assert result["dropped_props"] == ["ground"]
+    # Stats describe the build that was saved: without the grid.
+    assert result["size"] == [1, 2, 1]
+    assert result["artifact_id"] != built["artifact_id"]
+    meta_text = (config.library_dir / "post" / "meta.json").read_text()
+    assert json.loads(meta_text)["versions"][0]["props"] == {"height": 2}
+    assert "[3, 4]" not in meta_text and "ground" not in json.loads(meta_text)["versions"][0]["props"]
+
+    # Saving by source with an explicit grid drops it too; scalar and 1-D list props are kept.
+    by_source = client.post("/library", json={"name": "post", "source": GROUND_SOURCE,
+                                              "props": {"ground": [[1]], "height": 3, "marks": [1, 2]}}).json()
+    assert by_source["ok"] is True and by_source["dropped_props"] == ["ground"]
+    assert client.get("/library/post").json()["versions"][-1]["props"] == {"height": 3, "marks": [1, 2]}
+
+
+def test_save_without_grid_default_fails_with_a_hint(config):
+    client = TestClient(create_app(config))
+    source = GROUND_SOURCE.replace("ground=None, ", "ground, ")
+    result = client.post("/library", json={"name": "needs_ground", "source": source, "props": {"ground": [[0]]},
+                                           "title": "Needs ground", "description": "no default"}).json()
+    assert result["ok"] is False
+    assert result["dropped_props"] == ["ground"]
+    assert "ground=None" in result["hint"]
+    assert not (config.library_dir / "needs_ground").exists()
+
+
+def test_strip_grid_props():
+    assert library.strip_grid_props({"g": [[1], [2]], "row": [1, 2], "empty": [], "n": 3}) == ({"row": [1, 2], "empty": [], "n": 3}, ["g"])
+    assert library.strip_grid_props(None) == ({}, [])

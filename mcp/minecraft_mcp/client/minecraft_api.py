@@ -356,8 +356,10 @@ class MinecraftAPIClient:
             return response.json()
     
     async def survey_site(self, x1: int, z1: int, x2: int, z2: int, world: str | None = None,
-                          lock_id: str | None = None) -> dict:
+                          lock_id: str | None = None, include_grid: bool = False) -> dict:
         payload = {"x1": x1, "z1": z1, "x2": x2, "z2": z2}
+        if include_grid:
+            payload["include_grid"] = True
         if world is not None:
             payload["world"] = world
         if lock_id is not None:

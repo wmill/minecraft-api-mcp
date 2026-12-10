@@ -51,9 +51,10 @@ public final class SiteSurvey {
                          Integer min_y, Integer max_y, Integer median_y, Integer range) {}
     public record Slope(int adjacent_pairs, double mean_step, int max_step) {}
     public record Grading(Integer suggested_walking_y, Long cut_blocks, Long fill_blocks, String unavailable_reason) {}
+    /** {@code grid} is the walking-plane Y per column, [x - min_x][z - min_z], null where unresolved. */
     public record Result(boolean success, String world, String surveyed_at, Footprint bounds,
                          Map<String, Integer> size, Ground ground, Slope slope, Coverage water,
-                         Coverage lava, Coverage vegetation, Grading grading) {}
+                         Coverage lava, Coverage vegetation, Grading grading, Integer[][] grid) {}
 
     public static final class SurveyException extends IllegalArgumentException {
         private final String code;
@@ -156,10 +157,14 @@ public final class SiteSurvey {
             }
             grading = new Grading(suggested, cut, fill, null);
         }
+        Integer[][] grid = new Integer[bounds.width()][bounds.depth()];
+        for (int x = 0; x < bounds.width(); x++) {
+            for (int z = 0; z < bounds.depth(); z++) grid[x][z] = columns[x][z].walking_y();
+        }
         return new Result(true, world, Instant.now().toString(), bounds,
             Map.of("x", bounds.width(), "z", bounds.depth(), "columns", total), ground,
             new Slope(pairs, pairs == 0 ? 0 : (double) stepSum / pairs, maxStep),
             new Coverage(water, (double) water / total), new Coverage(lava, (double) lava / total),
-            new Coverage(vegetation, (double) vegetation / total), grading);
+            new Coverage(vegetation, (double) vegetation / total), grading, grid);
     }
 }

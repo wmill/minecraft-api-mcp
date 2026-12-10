@@ -6,7 +6,7 @@ Each schema defines the tool's name, description, and input parameters.
 """
 
 from mcp.types import Tool, ToolAnnotations
-from ..utils.starlark_models import Placement, StarlarkResult
+from ..utils.starlark_models import GroundSpec, Placement, StarlarkResult
 from ..utils.survey_models import SurveyResult
 from ..utils.access_models import AccessResult
 from .area_locks import AREA_LOCK_TOOLS, LOCK_ID_SCHEMA, LOCK_WRITE_TOOLS
@@ -2277,7 +2277,8 @@ TOOL_BUILD_STARLARK_STRUCTURE = Tool(
         "Compile a custom Starlark structure. Optionally supply placement to also place it in "
         "the world after compilation succeeds (replaces blocks; may spawn entities). Without "
         "placement, returns an artifact_id for place_starlark_structure. Read get_starlark_docs "
-        "once for the short quickstart; look up individual components as needed. Failures return "
+        "once for the short quickstart; look up individual components as needed. For builds that follow the "
+        "terrain (paths, stilts, terraces), pass ground to get the site's heights as a prop. Failures return "
         "compact diagnostics. Never blindly retry an unknown placement outcome."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False),
@@ -2328,6 +2329,16 @@ TOOL_BUILD_STARLARK_STRUCTURE = Tool(
 TOOL_BUILD_STARLARK_STRUCTURE.inputSchema["properties"]["placement"] = {
     **Placement.model_json_schema(),
     "description": "Optional world placement after successful compilation. Omit to compile only.",
+}
+TOOL_BUILD_STARLARK_STRUCTURE.inputSchema["properties"]["ground"] = {
+    **GroundSpec.model_json_schema(),
+    "description": (
+        "Follow the terrain: survey the footprint and pass the heights to the entry function as a prop "
+        "(default 'ground'). ground[x][z] (local x/z, before rotation) is the terrain walking-plane Y minus the "
+        "reference y (placement.y by default), or None where unresolved. With the root's ground_level G, that "
+        "column's walking surface is local y G + ground[x][z]; its top ground block is one lower. Give the entry "
+        "a default (ground=None) so it also builds flat. {} uses the placement's position, world and rotation."
+    ),
 }
 
 TOOL_PLACE_STARLARK_STRUCTURE = Tool(

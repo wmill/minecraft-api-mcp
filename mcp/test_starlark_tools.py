@@ -307,6 +307,13 @@ async def test_save_reports_load_line_and_omits_unset_fields(clients):
     assert "height=3" in text
 
 
+async def test_save_reports_dropped_grid_props(clients):
+    api, service = clients
+    service.save_library.return_value = {**deepcopy(SAVED), "dropped_props": ["ground"]}
+    text = (await starlark.handle_save_starlark_script(api, "pillar", artifact_id="slk_0123456789abcdef")).content[0].text
+    assert "Grid props (ground) are site-specific, so they were left out" in text
+
+
 async def test_save_without_exports_nudges_toward_a_component(clients):
     api, service = clients
     service.save_library.return_value = {**deepcopy(SAVED), "exports": [], "signatures": {}}
