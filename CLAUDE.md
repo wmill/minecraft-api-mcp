@@ -148,7 +148,7 @@ All endpoints extend the `APIEndpoint` base class, which provides:
 - `RainFireEndpoint` - Rain fire effect over a radius
 - `AreaLockEndpoint` - Acquire/renew/resize/release/list area reservations (`/api/area-locks`)
 - `TerrainSmoothEndpoint` - Ground smoothing (`POST /api/world/terrain/smooth`, MCP `smooth_terrain`): gaussian/median/bilateral filters or a flat pad, vegetation cleared, built/fluid columns masked; `dry_run` returns before/after relief and change maps; writes are lock-checked, snapshotted and recorded as an undoable `TERRAIN_SMOOTH` build (logic in `terrain/`)
-- `SiteSurveyEndpoint` - Read-only footprint assessment (`POST /api/world/blocks/survey`): walking-plane heights, slope, water/lava/vegetation coverage, cut/fill grading suggestion, overlapping reservations and builds (logic in `survey/`)
+- `SiteSurveyEndpoint` - Read-only footprint assessment (`POST /api/world/blocks/survey`): walking-plane heights, slope, water/lava/vegetation coverage, cut/fill grading suggestion, overlapping reservations and builds; an optional `lock_id` leaves the caller's own reservation out of the overlaps and reports it as `own_reservation` (with `covers_footprint`) without renewing it (logic in `survey/`)
 - `AccessCheckEndpoint` - Read-only path check (`POST /api/world/access/check`, MCP `check_access`): start → named targets (optional `via` doorway) and an optional reachability map (`build_id` or cuboid) with per-level reachable counts and unreached indoor/outdoor groups; `player` profile is our own movement search, `villager` runs vanilla `PathNodeNavigator` with an unspawned villager (no ladders). `build_id` bounds come from a `BuildLookup` set in `APIServer.initializeBuildTaskSystem` (logic in `access/`)
 - `RegionCaptureEndpoint` - Read-only capture of a world cuboid or a recorded build plus margin as gzipped structure NBT (`GET /api/world/region/nbt`, untracked, never lock-checked); loaded chunks only (409 `chunks_not_loaded`), capped at `REGION_RENDER_MAX_VOLUME` (default 1,000,000). Parsing/bounds in pure `RegionCaptureRequest`; build bounds come from the same `BuildLookup` as `AccessCheckEndpoint`. Used by MCP `render_region` (see `docs/world-render.md`)
 - `BuildTaskEndpoint` - Build task management REST routes (one `registerX()` method per route) with database persistence; includes audit, replay, undo/redo, clone, translate, preview, and location query routes
@@ -501,7 +501,8 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - `test_undo_dry_run.py` - `undo_build`/`redo_build` and `dry_run` placement tools
 - `test_build_revisions.py` - provenance sent with placements, `get_build_source`, `verify_build`, `revise_build` (Starlark and schematic)
 - `test_area_locks.py` - Lock tools, `lock_id` forwarding (incl. multipart), concurrent calls
-- `test_survey_site.py` - `survey_site` handler
+- `test_survey_site.py` - `survey_site` handler, own-reservation `lock_id`
+- `test_get_heightmap.py` - `get_heightmap` compact rows (one line per Z, X in groups of 10)
 - `test_check_access.py` - `check_access` registration, summary text and errors
 - `test_render_region.py` - `render_region` capture→upload→image orchestration, world→local cuts, error hints, client HTTP contract
 - `test_teleport_player.py` - `teleport_player` handler

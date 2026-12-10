@@ -8,9 +8,10 @@ from ..utils.survey_models import SurveyResult
 
 
 async def handle_survey_site(api_client: MinecraftAPIClient, x1: int, z1: int,
-                             x2: int, z2: int, world: str | None = None, **arguments) -> CallToolResult:
+                             x2: int, z2: int, world: str | None = None, lock_id: str | None = None,
+                             **arguments) -> CallToolResult:
     try:
-        payload = await api_client.survey_site(x1, z1, x2, z2, world)
+        payload = await api_client.survey_site(x1, z1, x2, z2, world, lock_id)
     except httpx.HTTPStatusError as exc:
         try:
             payload = exc.response.json()
@@ -38,7 +39,15 @@ async def handle_survey_site(api_client: MinecraftAPIClient, x1: int, z1: int,
                 text += (f"Suggested walking-plane Y {grade.suggested_walking_y}; "
                          f"estimated cut {grade.cut_blocks}, fill {grade.fill_blocks} blocks.\n")
             builds = str(result.builds.total) if result.builds.status == "available" else "unavailable"
-            text += f"Overlaps: {result.reservations.total} reservations; recorded builds: {builds}.\n{result.limitations}"
+            others = "other reservations" if lock_id is not None else "reservations"
+            text += f"Overlaps: {result.reservations.total} {others}; recorded builds: {builds}.\n"
+            own = result.own_reservation
+            if own is not None and own.status == "active":
+                cover = "covers the whole footprint" if own.covers_footprint else "does NOT cover the whole footprint"
+                text += f"Your reservation '{own.label}' {cover} (expires {own.expires_at}).\n"
+            elif own is not None:
+                text += "Your lock_id is unknown or expired; acquire a new reservation before building.\n"
+            text += result.limitations
         else:
             text = f"Survey failed ({result.code}): {result.error}"
             if result.missing_chunks:

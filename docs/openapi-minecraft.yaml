@@ -1963,6 +1963,10 @@ components:
         x2: {type: integer, format: int32}
         z2: {type: integer, format: int32}
         world: {type: string, default: "minecraft:overworld"}
+        lock_id:
+          type: string
+          minLength: 1
+          description: The caller's own reservation token. It is left out of `reservations` and reported as `own_reservation` instead; it is never renewed.
 
     RegionCaptureError:
       type: object
@@ -2196,6 +2200,17 @@ components:
                       label: {type: string, maxLength: 80}
                       bounds: {$ref: "#/components/schemas/AreaBounds"}
                       expires_at: {type: string, format: date-time}
+        own_reservation:
+          description: Present only when the request sent `lock_id`. Never includes the token.
+          type: object
+          required: [status]
+          properties:
+            status: {type: string, enum: [active, unknown_or_expired]}
+            world: {type: string}
+            label: {type: string, maxLength: 80}
+            bounds: {$ref: "#/components/schemas/AreaBounds"}
+            expires_at: {type: string, format: date-time}
+            covers_footprint: {type: boolean, description: "Same world and every surveyed column inside the reservation's X/Z range"}
         builds:
           allOf:
             - $ref: "#/components/schemas/SurveyOverlaps"

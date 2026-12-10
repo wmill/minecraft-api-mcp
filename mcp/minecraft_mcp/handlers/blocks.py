@@ -193,6 +193,40 @@ async def handle_fill_box(
         return format_error_response(e, "filling box")
 
 
+HEIGHTMAP_GROUP = 10
+
+
+def format_heightmap_rows(result: dict) -> str:
+    """One line per Z row (north first), X west to east in groups of 10 separated by '|'.
+
+    The API returns heights[x_offset][z_offset]; pretty-printed JSON put every value on its own
+    line, which made reading a row of terrain a counting exercise.
+    """
+    heights = result.get("heights") or []
+    bounds = result.get("area_bounds") or {}
+    min_x = bounds.get("min", {}).get("x", 0)
+    min_z = bounds.get("min", {}).get("z", 0)
+    width = len(heights)
+    length = len(heights[0]) if heights else 0
+    max_x, max_z = min_x + width - 1, min_z + length - 1
+    height_range = result.get("height_range") or {}
+    group_starts = ", ".join(str(min_x + i) for i in range(0, width, HEIGHTMAP_GROUP))
+    lines = [
+        f"Heightmap {result.get('heightmap_type', '')} in {result.get('world', '')}: "
+        f"x {min_x}..{max_x} ({width} columns, west to east), z {min_z}..{max_z} ({length} rows, north to south), "
+        f"Y {height_range.get('min')}..{height_range.get('max')}.",
+        "Each value is the first-air Y above the selected surface (treetops and water count; "
+        "use survey_site for walkable ground).",
+        f"One line per z; values run west to east in groups of {HEIGHTMAP_GROUP}, groups start at x = {group_starts}.",
+    ]
+    label_width = max(len(str(min_z)), len(str(max_z)))
+    for dz in range(length):
+        row = [str(heights[dx][dz]) for dx in range(width)]
+        groups = (" ".join(row[i:i + HEIGHTMAP_GROUP]) for i in range(0, width, HEIGHTMAP_GROUP))
+        lines.append(f"z={min_z + dz:>{label_width}}: " + " | ".join(groups))
+    return "\n".join(lines)
+
+
 async def handle_get_heightmap(
     api_client: MinecraftAPIClient,
     x1: int,
@@ -217,14 +251,14 @@ async def handle_get_heightmap(
         **arguments: Additional arguments (ignored)
         
     Returns:
-        CallToolResult with raw heightmap JSON data
+        CallToolResult with one compact text line per Z row
     """
     try:
         result = await api_client.get_heightmap(x1, z1, x2, z2, heightmap_type, world)
 
         if result.get("success"):
             return CallToolResult(
-                content=[TextContent(type="text", text=json.dumps(result, indent=2))]
+                content=[TextContent(type="text", text=format_heightmap_rows(result))]
             )
         else:
             return CallToolResult(

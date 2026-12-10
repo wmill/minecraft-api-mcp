@@ -355,10 +355,13 @@ class MinecraftAPIClient:
             response.raise_for_status()
             return response.json()
     
-    async def survey_site(self, x1: int, z1: int, x2: int, z2: int, world: str | None = None) -> dict:
+    async def survey_site(self, x1: int, z1: int, x2: int, z2: int, world: str | None = None,
+                          lock_id: str | None = None) -> dict:
         payload = {"x1": x1, "z1": z1, "x2": x2, "z2": z2}
         if world is not None:
             payload["world"] = world
+        if lock_id is not None:
+            payload["lock_id"] = lock_id
         async with self._http_client(timeout=40.0) as client:
             response = await client.post(f"{self.base_url}/api/world/blocks/survey", json=payload)
             response.raise_for_status()

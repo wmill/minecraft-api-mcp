@@ -46,6 +46,15 @@ class Reservation(BaseModel):
     expires_at: str
 
 
+class OwnReservation(BaseModel):
+    status: Literal["active", "unknown_or_expired"]
+    world: str | None = None
+    label: str | None = None
+    bounds: dict[str, int] | None = None
+    expires_at: str | None = None
+    covers_footprint: bool | None = None
+
+
 class Build(BaseModel):
     build_id: str
     name: str
@@ -79,6 +88,7 @@ class SurveyResult(BaseModel):
     vegetation: Coverage | None = None
     grading: Grading | None = None
     reservations: ReservationOverlaps | None = None
+    own_reservation: OwnReservation | None = None
     builds: BuildOverlaps | None = None
     limitations: str | None = None
     code: str | None = None

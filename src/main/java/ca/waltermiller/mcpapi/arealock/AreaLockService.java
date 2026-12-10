@@ -57,11 +57,24 @@ public final class AreaLockService {
     }
 
     public synchronized List<Map<String, Object>> list(String world, AreaBounds bounds) {
+        return list(world, bounds, null);
+    }
+
+    /** As {@link #list(String, AreaBounds)}, leaving out the reservation {@code excludeId}. */
+    public synchronized List<Map<String, Object>> list(String world, AreaBounds bounds, String excludeId) {
         prune();
         return leases.values().stream()
+            .filter(l -> !l.id().equals(excludeId))
             .filter(l -> world == null || world.equals(l.world()))
             .filter(l -> bounds == null || bounds.intersects(l.bounds()))
             .map(l -> describe(l, false)).toList();
+    }
+
+    /** The reservation for a token (without the token), or null if unknown or expired. Never renews. */
+    public synchronized Map<String, Object> peek(String id) {
+        prune();
+        Lease lease = id == null ? null : leases.get(id);
+        return lease == null ? null : describe(lease, false);
     }
 
     /** Validate without renewing, for accepting queued execution. */

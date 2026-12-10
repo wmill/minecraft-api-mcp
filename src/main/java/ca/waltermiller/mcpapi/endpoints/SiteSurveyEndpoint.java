@@ -21,7 +21,8 @@ import java.util.function.Function;
 public final class SiteSurveyEndpoint {
     private static final ObjectMapper JSON = new ObjectMapper();
     public record WorldTerrain(String world, SiteSurvey.Terrain terrain) {}
-    private record Sample(SiteSurvey.Result result, AreaBounds volume, SurveyOccupancy.Overlaps reservations) {}
+    private record Sample(SiteSurvey.Result result, AreaBounds volume, SurveyOccupancy.Overlaps reservations,
+                          Map<String, Object> ownReservation) {}
 
     public SiteSurveyEndpoint(Javalin app, MinecraftServer server, AreaLockService locks, SurveyOccupancy occupancy) {
         this(app, server::execute, name -> {
@@ -46,6 +47,11 @@ public final class SiteSurveyEndpoint {
                 if (body.hasNonNull("world") && !body.get("world").isTextual()) {
                     throw new IllegalArgumentException("world must be a string");
                 }
+                if (body.hasNonNull("lock_id") && (!body.get("lock_id").isTextual() || body.get("lock_id").asText().isEmpty())) {
+                    throw new IllegalArgumentException("lock_id must be a non-empty string");
+                }
+                // The caller's own reservation: reported separately instead of as an overlap.
+                String ownLockId = body.hasNonNull("lock_id") ? body.get("lock_id").asText() : null;
                 var bounds = SiteSurvey.Footprint.of(body.get("x1").intValue(), body.get("z1").intValue(),
                     body.get("x2").intValue(), body.get("z2").intValue());
                 String worldName = body.path("world").asText(null);
@@ -57,7 +63,9 @@ public final class SiteSurveyEndpoint {
                         var result = SiteSurvey.survey(target.world(), bounds, target.terrain());
                         var volume = new AreaBounds(bounds.min_x(), target.terrain().bottomY(), bounds.min_z(),
                             bounds.max_x(), target.terrain().topYInclusive(), bounds.max_z());
-                        future.complete(new Sample(result, volume, SurveyOccupancy.reservations(locks, target.world(), volume)));
+                        future.complete(new Sample(result, volume,
+                            SurveyOccupancy.reservations(locks, target.world(), volume, ownLockId),
+                            SurveyOccupancy.ownReservation(locks, target.world(), volume, ownLockId)));
                     } catch (Exception e) { future.completeExceptionally(e); }
                 });
                 Sample sample;
@@ -81,6 +89,7 @@ public final class SiteSurveyEndpoint {
                 response.put("vegetation", result.vegetation());
                 response.put("grading", result.grading());
                 response.put("reservations", sample.reservations());
+                if (ownLockId != null) response.put("own_reservation", sample.ownReservation());
                 response.put("builds", occupancy.builds(result.world(), sample.volume()));
                 response.put("limitations", "Surface observations, not a reservation or proof of unused land. Logs/leaves may be construction; roofs may count as ground. Cut/fill excludes vegetation removal, drainage, cavities and material suitability. Coverage is limited to the sampled surface columns.");
                 ctx.json(response);

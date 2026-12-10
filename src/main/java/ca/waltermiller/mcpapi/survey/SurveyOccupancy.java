@@ -19,10 +19,39 @@ public final class SurveyOccupancy {
     public record Overlaps(String status, Integer total, boolean truncated, List<Map<String, Object>> entries) {}
 
     public static Overlaps reservations(AreaLockService locks, String world, AreaBounds bounds) {
-        var matches = locks.list(world, bounds);
+        return reservations(locks, world, bounds, null);
+    }
+
+    /** Reservations overlapping {@code bounds}, leaving out the caller's own ({@code ownLockId}). */
+    public static Overlaps reservations(AreaLockService locks, String world, AreaBounds bounds, String ownLockId) {
+        var matches = locks.list(world, bounds, ownLockId);
         var entries = matches.stream().limit(5).map(row -> Map.<String, Object>of(
             "label", compact((String) row.get("label")), "bounds", row.get("bounds"), "expires_at", row.get("expires_at"))).toList();
         return new Overlaps("available", matches.size(), matches.size() > entries.size(), entries);
+    }
+
+    /**
+     * The caller's own reservation, reported apart from the overlaps: null when no token was given,
+     * {@code status=unknown_or_expired} for a token that matches nothing, otherwise its bounds and whether
+     * it covers every surveyed column (same world, footprint inside its X/Z range). Never renews it.
+     */
+    public static Map<String, Object> ownReservation(AreaLockService locks, String world, AreaBounds footprint,
+                                                     String ownLockId) {
+        if (ownLockId == null) return null;
+        var lease = locks.peek(ownLockId);
+        if (lease == null) return Map.of("status", "unknown_or_expired");
+        var bounds = (AreaBounds) lease.get("bounds");
+        boolean covers = world.equals(lease.get("world"))
+            && bounds.min_x() <= footprint.min_x() && footprint.max_x() <= bounds.max_x()
+            && bounds.min_z() <= footprint.min_z() && footprint.max_z() <= bounds.max_z();
+        var result = new java.util.LinkedHashMap<String, Object>();
+        result.put("status", "active");
+        result.put("world", lease.get("world"));
+        result.put("label", compact((String) lease.get("label")));
+        result.put("bounds", bounds);
+        result.put("expires_at", lease.get("expires_at"));
+        result.put("covers_footprint", covers);
+        return result;
     }
 
     public Overlaps builds(String world, AreaBounds bounds) {

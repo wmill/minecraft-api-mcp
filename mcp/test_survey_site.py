@@ -6,6 +6,7 @@ import pytest
 
 from minecraft_mcp.client.minecraft_api import MinecraftAPIClient
 from minecraft_mcp.handlers.survey import handle_survey_site
+from minecraft_mcp.tools.area_locks import LOCK_WRITE_TOOLS
 from minecraft_mcp.tools.registry import TOOL_HANDLERS
 from minecraft_mcp.tools.schemas import TOOL_SCHEMAS
 from minecraft_mcp.utils.survey_models import SurveyResult
@@ -32,7 +33,9 @@ def test_registration_and_read_only_contract():
     tool = next(t for t in TOOL_SCHEMAS if t.name == "survey_site")
     assert TOOL_HANDLERS[tool.name] is handle_survey_site
     assert tool.annotations.readOnlyHint
-    assert "lock_id" not in tool.inputSchema["properties"]
+    # lock_id only excludes the caller's own reservation; survey_site never writes, so it is no lock-write tool.
+    assert "lock_id" in tool.inputSchema["properties"]
+    assert tool.name not in LOCK_WRITE_TOOLS
     assert tool.outputSchema == SurveyResult.model_json_schema()
 
 
@@ -46,7 +49,7 @@ async def test_success_is_compact_and_preserves_unknown_history():
     assert "builds: unavailable" in result.content[0].text
     assert "Suggested walking-plane Y 64" in result.content[0].text
     assert len(result.model_dump_json().encode()) < 6000
-    client.survey_site.assert_awaited_once_with(0, 0, 39, 39, None)
+    client.survey_site.assert_awaited_once_with(0, 0, 39, 39, None, None)
 
 
 @pytest.mark.asyncio
@@ -91,3 +94,41 @@ async def test_unavailable_and_malformed_responses():
     client.survey_site.return_value = {"success": True}
     result = await handle_survey_site(client, 0, 0, 0, 0)
     assert result.isError and result.structuredContent["code"] == "invalid_response"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("own, expected", [
+    ({"status": "active", "world": "minecraft:overworld", "label": "mine",
+      "bounds": {"min_x": 0, "min_y": 60, "min_z": 0, "max_x": 39, "max_y": 80, "max_z": 39},
+      "expires_at": "2026-10-07T12:15:00Z", "covers_footprint": True}, "Your reservation 'mine' covers the whole footprint"),
+    ({"status": "active", "world": "minecraft:overworld", "label": "mine",
+      "bounds": {"min_x": 0, "min_y": 60, "min_z": 0, "max_x": 9, "max_y": 80, "max_z": 9},
+      "expires_at": "2026-10-07T12:15:00Z", "covers_footprint": False}, "does NOT cover the whole footprint"),
+    ({"status": "unknown_or_expired"}, "unknown or expired"),
+])
+async def test_own_reservation_is_summarized_apart_from_overlaps(own, expected):
+    client = AsyncMock(spec=MinecraftAPIClient)
+    payload = {**sample(), "own_reservation": own}
+    client.survey_site.return_value = payload
+    result = await handle_survey_site(client, 0, 0, 39, 39, lock_id="token-1")
+    client.survey_site.assert_awaited_once_with(0, 0, 39, 39, None, "token-1")
+    text = result.content[0].text
+    assert expected in text
+    assert "0 other reservations" in text
+    assert "token-1" not in text
+    assert result.structuredContent["own_reservation"]["status"] == own["status"]
+
+
+@pytest.mark.asyncio
+async def test_client_sends_lock_id_in_survey_body(monkeypatch):
+    seen = {}
+    original = httpx.AsyncClient
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        seen["headers"] = request.headers
+        return httpx.Response(200, json=sample())
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs))
+    await MinecraftAPIClient("http://mc").survey_site(0, 0, 39, 39, lock_id="token-1")
+    assert seen["body"] == {"x1": 0, "z1": 0, "x2": 39, "z2": 39, "lock_id": "token-1"}

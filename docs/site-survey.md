@@ -48,6 +48,13 @@ Each group returns `status`, `total`, `truncated`, and up to five `entries`.
 Labels/names are capped at 80 characters. Reservation entries never include tokens.
 Build entries include ID, name, and status, including unfinished/failed records.
 
+Pass your own reservation's token as `lock_id` to keep it out of
+`reservations`. It is reported as `own_reservation` instead: `status: active`
+with its label, bounds, expiry and `covers_footprint` (same world and every
+surveyed column inside its X/Z range), or `status: unknown_or_expired` when the
+token matches nothing. The token is never echoed back, and surveying never
+renews the reservation.
+
 If the build database was not initialized or a query fails, `builds.status` is
 `unavailable`, `total` is null, and `entries` is empty. This is not zero occupancy.
 Records do not prove blocks are still present, and unrecorded player construction

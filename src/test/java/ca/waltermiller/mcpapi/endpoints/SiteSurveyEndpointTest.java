@@ -46,7 +46,9 @@ class SiteSurveyEndpointTest {
                 "{\"x1\":2147483648,\"z1\":0,\"x2\":0,\"z2\":0}",
                 "{\"x1\":0,\"z1\":0,\"x2\":100,\"z2\":100}",
                 "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"world\":5}",
-                "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"world\":\"missing\"}"
+                "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"world\":\"missing\"}",
+                "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"lock_id\":5}",
+                "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"lock_id\":\"\"}"
             }) {
                 var invalid = send(app, body);
                 assertThat(invalid.statusCode()).as(body).isEqualTo(400);
@@ -55,6 +57,51 @@ class SiteSurveyEndpointTest {
             var unloaded = send(app, "{\"x1\":-1,\"z1\":0,\"x2\":0,\"z2\":0}");
             assertThat(unloaded.statusCode()).isEqualTo(400);
             assertThat(new ObjectMapper().readTree(unloaded.body()).path("missing_chunks").get(0).path("x").asInt()).isEqualTo(-1);
+        } finally { app.stop(); }
+    }
+
+    @Test void ownReservationIsReportedApartFromOverlaps() throws Exception {
+        var app = Javalin.create();
+        var locks = new AreaLockService();
+        try {
+            new SiteSurveyEndpoint(app, Runnable::run,
+                name -> new SiteSurveyEndpoint.WorldTerrain("minecraft:overworld", new Terrain()),
+                locks, new SurveyOccupancy());
+            app.start(0);
+            String own = (String) locks.acquire("minecraft:overworld",
+                new ca.waltermiller.mcpapi.arealock.AreaBounds(0, 60, 0, 20, 80, 20), "mine").get("lock_id");
+            String other = (String) locks.acquire("minecraft:overworld",
+                new ca.waltermiller.mcpapi.arealock.AreaBounds(25, 60, 0, 30, 80, 5), "theirs").get("lock_id");
+            var expiresBefore = locks.peek(own).get("expires_at");
+
+            // Without a token both reservations are overlaps and there is no own_reservation.
+            var plain = new ObjectMapper().readTree(send(app, "{\"x1\":0,\"z1\":0,\"x2\":29,\"z2\":9}").body());
+            assertThat(plain.path("reservations").path("total").asInt()).isEqualTo(2);
+            assertThat(plain.has("own_reservation")).isFalse();
+
+            // With the caller's token: only the other reservation overlaps; own is reported, not covering x 21..29.
+            var mine = new ObjectMapper().readTree(send(app,
+                "{\"x1\":0,\"z1\":0,\"x2\":29,\"z2\":9,\"lock_id\":\"" + own + "\"}").body());
+            assertThat(mine.path("reservations").path("total").asInt()).isEqualTo(1);
+            assertThat(mine.path("reservations").path("entries").get(0).path("label").asText()).isEqualTo("theirs");
+            assertThat(mine.path("own_reservation").path("status").asText()).isEqualTo("active");
+            assertThat(mine.path("own_reservation").path("label").asText()).isEqualTo("mine");
+            assertThat(mine.path("own_reservation").path("covers_footprint").asBoolean()).isFalse();
+            assertThat(mine.path("own_reservation").has("lock_id")).isFalse();
+            assertThat(mine.toString()).doesNotContain(own).doesNotContain(other);
+
+            var inside = new ObjectMapper().readTree(send(app,
+                "{\"x1\":2,\"z1\":2,\"x2\":10,\"z2\":10,\"lock_id\":\"" + own + "\"}").body());
+            assertThat(inside.path("reservations").path("total").asInt()).isZero();
+            assertThat(inside.path("own_reservation").path("covers_footprint").asBoolean()).isTrue();
+
+            var stale = new ObjectMapper().readTree(send(app,
+                "{\"x1\":2,\"z1\":2,\"x2\":10,\"z2\":10,\"lock_id\":\"nope\"}").body());
+            assertThat(stale.path("own_reservation").path("status").asText()).isEqualTo("unknown_or_expired");
+            assertThat(stale.path("reservations").path("total").asInt()).isEqualTo(1);
+
+            // Surveying is read-only: it never renews the reservation.
+            assertThat(locks.peek(own).get("expires_at")).isEqualTo(expiresBefore);
         } finally { app.stop(); }
     }
 

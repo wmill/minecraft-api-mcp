@@ -331,7 +331,8 @@ TOOL_SURVEY_SITE = Tool(
     description=(
         "Survey a chosen footprint in one read-only call: ground below vegetation, elevation/slope, "
         "water/lava/vegetation coverage, balanced-grading walking-plane Y and estimated cut/fill, "
-        "plus reservation and recorded-build overlaps. Inclusive corners; maximum 10000 columns. "
+        "plus reservation and recorded-build overlaps. Pass your own lock_id to leave your reservation out of the "
+        "overlaps and check that it covers the footprint. Inclusive corners; maximum 10000 columns. "
         "Requires already-loaded chunks and a dimension without a ceiling. Scans at most 64 blocks "
         "down from each surface. Logs/leaves may be construction and roofs may count as ground. "
         "Does not reserve land or guarantee it is unused. Returns compact statistics, not a grid."
@@ -343,6 +344,9 @@ TOOL_SURVEY_SITE = Tool(
             **{key: {"type": "integer", "minimum": -2147483648, "maximum": 2147483647}
                for key in ("x1", "z1", "x2", "z2")},
             "world": {"type": "string", "default": "minecraft:overworld"},
+            "lock_id": {"type": "string", "minLength": 1,
+                        "description": ("Your own reservation's token (from acquire_area_lock): reported separately "
+                                        "instead of as an overlap. Read-only: does not renew it.")},
         },
         "required": ["x1", "z1", "x2", "z2"],
         "additionalProperties": False,
@@ -459,7 +463,7 @@ TOOL_CHECK_ACCESS = Tool(
 
 TOOL_GET_HEIGHTMAP = Tool(
     name="get_heightmap",
-    description="Get raw heightmap data with inclusive bounds and heights[x_offset][z_offset], relative to the minimum X/Z. Each value is first-air Y above the surface selected by heightmap_type, not necessarily safe walking ground (e.g. treetops or water). Use survey_site for compact ground assessment and map_terrain to see the terrain.",
+    description="Get heightmap values for an inclusive area as compact text: one line per Z (north first, labelled with its world z), values west to east in groups of 10 separated by '|', with the world x where each group starts. Each value is first-air Y above the surface selected by heightmap_type, not necessarily safe walking ground (e.g. treetops or water). Use survey_site for compact ground assessment and map_terrain to see the terrain.",
     inputSchema={
         "type": "object",
         "properties": {
