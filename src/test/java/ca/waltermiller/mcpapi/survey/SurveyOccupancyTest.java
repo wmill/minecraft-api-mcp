@@ -83,5 +83,8 @@ class SurveyOccupancyTest {
         assertThat(footprints.boxes()).containsExactly(new PlotFinder.Obstacle(1, 2, 5, 8));
         when(tasks.findByLocationIntersection(any(), any())).thenThrow(new SQLException("offline"));
         assertThat(service.buildFootprints("world", bounds).status()).isEqualTo("unavailable");
+        org.mockito.Mockito.doThrow(new IllegalArgumentException("No enum constant TaskType.RAIL_TUNNEL_SEGMENT"))
+            .when(tasks).findByLocationIntersection(any(), any());
+        assertThat(service.buildFootprints("world", bounds).status()).isEqualTo("unavailable");
     }
 }
