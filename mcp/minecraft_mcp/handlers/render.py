@@ -17,11 +17,10 @@ import httpx
 from mcp.types import CallToolResult, TextContent
 
 from ..client.minecraft_api import MinecraftAPIClient
-from .schematics import _ground_level, _schematic_client
+from . import structures
 from .starlark import FRAME_NOTE, FRAMED_VIEWS, ORIENTATION_NOTE, _detail, _image, _starlark_client
 
-AXES = ("x", "y", "z")
-ROTATIONS = ("NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90")
+from .structures import AXES
 
 CAPTURE_HINTS = {
     "chunks_not_loaded": "Teleport a player near the region (or narrow it) so its chunks are loaded, then retry.",
@@ -181,53 +180,12 @@ async def handle_render_region(api_client: MinecraftAPIClient, build_id: str | N
 
 async def _load_proposed(proposed: dict[str, Any]) -> dict[str, Any] | CallToolResult:
     """Validate `proposed` and fetch its NBT, with the Y it would actually be placed at."""
-    artifact_id, schematic_id = proposed.get("artifact_id"), proposed.get("schematic_id")
-    if bool(artifact_id) == bool(schematic_id):
-        return _error("invalid_request", "proposed needs exactly one of artifact_id or schematic_id.")
-    position = {}
-    for key in AXES:
-        value = proposed.get(key)
-        if not isinstance(value, int) or isinstance(value, bool):
-            return _error("invalid_request", f"proposed.{key} is required (an integer, the placement position).")
-        position[key] = value
-    rotation = str(proposed.get("rotation") or "NONE").upper()
-    if rotation not in ROTATIONS:
-        return _error("invalid_request", f"proposed.rotation must be one of {', '.join(ROTATIONS)}.")
-    apply_offset = proposed.get("apply_offset", True) is not False
-    plan: dict[str, Any] = {**position, "rotation": rotation, "apply_offset": apply_offset}
-    if artifact_id:
-        client = _starlark_client()
-        try:
-            metadata = await client.get_artifact(artifact_id)
-            plan["nbt"] = await client.get_artifact_nbt(artifact_id)
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 404:
-                return _error("artifact_not_found", f"No artifact {artifact_id}.",
-                              "Artifacts are cached and can be evicted; rebuild it with build_starlark_structure.")
-            return _error("render_failed", _detail(exc))
-        except httpx.HTTPError as exc:
-            return _error("render_service_unavailable", f"The starlark service is unreachable: {exc}",
-                          "Start the starlark compose profile or check STARLARK_SERVICE_URL.")
-        offset = int(metadata.get("y_offset") or 0) if apply_offset else 0
-        plan.update(kind="artifact", id=artifact_id, filename=f"{artifact_id}.nbt", offset=offset,
-                    place_tool="place_starlark_structure")
-    else:
-        client = _schematic_client()
-        try:
-            metadata = await client.get_schematic(schematic_id)
-            plan["nbt"] = await client.get_schematic_nbt(schematic_id)
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 404:
-                return _error("schematic_not_found", f"Schematic {schematic_id} is not available as converted NBT.")
-            return _error("render_failed", f"Schematic service error {exc.response.status_code}")
-        except httpx.HTTPError as exc:
-            return _error("schematic_service_unavailable", f"The schematic service is unreachable: {exc}",
-                          "Start the schematics compose profile or check SCHEMATIC_SERVICE_URL.")
-        offset = -_ground_level(metadata) if apply_offset else 0
-        plan.update(kind="schematic", id=schematic_id, filename=f"{schematic_id}.nbt", offset=offset,
-                    place_tool="place_schematic")
-    plan["place_y"] = plan["y"] + plan["offset"]
-    return plan
+    try:
+        return await structures.load_structure(proposed, "proposed")
+    except structures.StructureSourceError as exc:
+        code = {"starlark_service_error": "render_failed", "schematic_service_error": "render_failed",
+                "starlark_service_unavailable": "render_service_unavailable"}.get(exc.code, exc.code)
+        return _error(code, exc.message, exc.hint)
 
 
 def _proposed_text(plan: dict[str, Any], info: dict[str, str], world: str, extent: str, region_id: str) -> str:

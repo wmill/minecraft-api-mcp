@@ -1,8 +1,21 @@
 # Undo, redo and dry-run for NBT placements
 
-Applies to every NBT placement: `place_nbt_structure`, `place_schematic`, and
-`place_starlark_structure` / `build_starlark_structure` with `placement`. All of
-them go through `POST /api/world/structure/place`.
+Applies to every NBT placement: `place_nbt_structure`, `place_schematic`,
+`place_starlark_structure` / `build_starlark_structure` with `placement`, and each
+entry of `place_many`. All of them go through `POST /api/world/structure/place`.
+
+## Batches (`place_many`)
+
+`place_many` (MCP only, no mod route of its own) places up to 32 artifacts and/or
+schematics in order. It loads every structure and dry-runs each one first, and
+also checks whether the entries' bounds overlap each other (refused unless
+`allow_overlap`). If any entry has a problem (missing structure, unloaded chunks,
+a failed lock check, an overlap), nothing is placed and every problem is reported
+together. Otherwise the entries are placed one request at a time, all with the
+same `lock_id`, stopping at the first that is rejected, has an unknown outcome or
+is still pending. Each placement is a separate build with its own snapshot and
+provenance; the result's `undo_order` lists the build ids last first, for
+`undo_build`. `dry_run=true` runs only the checks.
 
 Mutating placement and restore requests use [pollable operations](operations-and-queues.md).
 An HTTP wait expiring returns 202 with an operation ID, without failing or cancelling

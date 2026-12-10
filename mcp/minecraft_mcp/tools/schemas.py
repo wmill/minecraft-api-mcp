@@ -2326,6 +2326,54 @@ TOOL_PLACE_SCHEMATIC = Tool(
     }
 )
 
+TOOL_PLACE_MANY = Tool(
+    name="place_many",
+    description=(
+        "Place several structures (compiled Starlark artifacts and/or catalog schematics) as one checked batch, "
+        "e.g. the houses of a village on plots from find_plot. Each entry takes the same x/y/z/rotation as "
+        "place_starlark_structure / place_schematic (offsets applied the same way). First every structure is "
+        "loaded and dry-run: lock check, loaded chunks, what it overwrites, and whether placements in the batch "
+        "overlap each other. If any entry has a problem NOTHING is placed and the report lists every problem at "
+        "once. Otherwise they are placed in order, stopping at the first that fails. Each placement is its own "
+        "undoable build; the result lists the build ids last-first for undo_build. Pass one lock_id covering the "
+        "whole batch. Use dry_run=true to check the batch without placing it."
+    ),
+    inputSchema={
+        "type": "object",
+        "properties": {
+            "placements": {
+                "type": "array", "minItems": 1, "maxItems": 32,
+                "description": "Structures to place, in order",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "artifact_id": {"type": "string", "description": "Compiled Starlark artifact (slk_...)"},
+                        "schematic_id": {"type": "string", "description": "Catalog schematic"},
+                        **{key: dict(_INT32, description="Placement position, as for the single place tool")
+                           for key in ("x", "y", "z")},
+                        "rotation": {"type": "string", "enum": ["NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"],
+                                     "default": "NONE"},
+                        "apply_offset": {"type": "boolean", "default": True,
+                                         "description": ("Apply the artifact's y_offset / the schematic's ground offset, "
+                                                         "like apply_y_offset / apply_ground_offset")},
+                        "label": {"type": "string", "description": "Short name shown in the report, e.g. 'bakery'"},
+                    },
+                    "required": ["x", "y", "z"],
+                    "additionalProperties": False,
+                },
+            },
+            "world": {"type": "string", "default": "minecraft:overworld"},
+            "dry_run": {"type": "boolean", "default": False,
+                        "description": "Only check the batch and report; the world is not changed"},
+            "allow_overlap": {"type": "boolean", "default": False,
+                              "description": "Allow placements in the batch to overlap (later ones overwrite earlier ones)"},
+            "include_entities": {"type": "boolean", "default": True},
+        },
+        "required": ["placements"],
+        "additionalProperties": False,
+    },
+)
+
 # Starlark Build Service Tools
 TOOL_BUILD_STARLARK_STRUCTURE = Tool(
     name="build_starlark_structure",
@@ -2670,6 +2718,7 @@ TOOL_SCHEMAS = [
     TOOL_GET_SCHEMATIC,
     TOOL_GET_SCHEMATIC_IMAGE,
     TOOL_PLACE_SCHEMATIC,
+    TOOL_PLACE_MANY,
     # Starlark build service tools
     TOOL_BUILD_STARLARK_STRUCTURE,
     TOOL_PLACE_STARLARK_STRUCTURE,

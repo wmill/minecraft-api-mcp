@@ -9,7 +9,7 @@ from typing import Callable, Optional
 from mcp.types import CallToolResult
 
 from ..handlers import area_locks, world, blocks, messages, prefabs, builds, system, effects, schematics, starlark, survey, terrain
-from ..handlers import access, markers, operations, render, revisions
+from ..handlers import access, markers, operations, place_many, render, revisions
 
 
 # Tool handler type
@@ -100,6 +100,7 @@ TOOL_HANDLERS: dict[str, ToolHandler] = {
     "get_schematic": schematics.handle_get_schematic,
     "get_schematic_image": schematics.handle_get_schematic_image,
     "place_schematic": schematics.handle_place_schematic,
+    "place_many": place_many.handle_place_many,
 
     # Starlark build service tools
     "build_starlark_structure": starlark.handle_build_starlark_structure,

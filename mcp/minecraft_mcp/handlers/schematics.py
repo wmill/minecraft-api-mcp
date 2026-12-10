@@ -232,6 +232,16 @@ async def handle_get_schematic_image(
     ])
 
 
+def schematic_provenance(schematic_id: str, metadata: dict, target: dict, place_y: int,
+                         apply_ground_offset: bool, include_entities: bool) -> dict:
+    """What the mod records with a schematic placement so it can be inspected and revised later."""
+    return {
+        "kind": "schematic", "schematic_id": schematic_id, "y_offset": place_y - target["y"], "target": target,
+        "details": {"apply_ground_offset": apply_ground_offset, "include_entities": include_entities,
+                    **({"title": str(metadata["title"])[:200]} if metadata.get("title") else {})},
+    }
+
+
 async def handle_place_schematic(
     api_client: MinecraftAPIClient,
     schematic_id: str,
@@ -276,12 +286,8 @@ async def place_schematic(
 
     ground_level = _ground_level(metadata)
     place_y = y - ground_level if apply_ground_offset else y
-    provenance = None if dry_run else {
-        "kind": "schematic", "schematic_id": schematic_id, "y_offset": place_y - y,
-        "target": {"x": x, "y": y, "z": z},
-        "details": {"apply_ground_offset": apply_ground_offset, "include_entities": include_entities,
-                    **({"title": str(metadata["title"])[:200]} if metadata.get("title") else {})},
-    }
+    provenance = None if dry_run else schematic_provenance(
+        schematic_id, metadata, {"x": x, "y": y, "z": z}, place_y, apply_ground_offset, include_entities)
     action = "revising build" if replaces_build_id else "placing schematic"
     try:
         result = await api_client.place_nbt_structure_bytes(
