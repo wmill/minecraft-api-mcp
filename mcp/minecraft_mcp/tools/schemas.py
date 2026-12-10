@@ -356,6 +356,40 @@ TOOL_SURVEY_SITE = Tool(
 
 _INT32 = {"type": "integer", "minimum": -2147483648, "maximum": 2147483647}
 
+TOOL_FIND_PLOT = Tool(
+    name="find_plot",
+    description=(
+        "Find where to build: rank sites for a width x length footprint inside a search area (up to 65,536 "
+        "columns, e.g. 256x256) by how much earth must move to level them, skipping water, lava, unresolved "
+        "ground, recorded builds and reservations (with clearance). Each plot gives its bounds, walking Y (median "
+        "dry ground: the y to place at), cut/fill, max step, vegetation, and the exact placement x/y/z/rotation; "
+        "plots never overlap, so the list doubles as sites for several buildings. Tries the footprint rotated too "
+        "(rotated plots place with CLOCKWISE_90). Only loaded chunks are searched; unloaded parts are skipped "
+        "and reported. Read-only: reserves nothing. Follow with render_region(proposed=...) and acquire_area_lock."
+    ),
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
+    inputSchema={
+        "type": "object",
+        "properties": {
+            **{key: dict(_INT32, description="Search area corner (inclusive)") for key in ("x1", "z1", "x2", "z2")},
+            "width": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Footprint X extent (unrotated)"},
+            "length": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Footprint Z extent (unrotated)"},
+            "world": {"type": "string", "default": "minecraft:overworld"},
+            "allow_rotation": {"type": "boolean", "default": True, "description": "Also try the footprint turned 90 degrees"},
+            "max_relief": {"type": "integer", "minimum": 0, "description": "Highest minus lowest ground allowed in a plot (default: no limit)"},
+            "max_step": {"type": "integer", "minimum": 0, "description": "Largest height jump between adjacent columns allowed (default: no limit)"},
+            "max_water": {"type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Fraction of columns with water allowed"},
+            "clearance": {"type": "integer", "minimum": 0, "maximum": 32, "default": 2, "description": "Columns kept free around builds and reservations"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5},
+            "avoid_builds": {"type": "boolean", "default": True},
+            "avoid_reservations": {"type": "boolean", "default": True},
+            "lock_id": {"type": "string", "minLength": 1, "description": "Your own reservation's token: its land counts as free. Read-only; does not renew it."},
+        },
+        "required": ["x1", "z1", "x2", "z2", "width", "length"],
+        "additionalProperties": False,
+    },
+)
+
 TOOL_RENDER_REGION = Tool(
     name="render_region",
     description=(
@@ -2580,6 +2614,7 @@ TOOL_SCHEMAS = [
     TOOL_FILL_BOX,
     TOOL_GET_HEIGHTMAP,
     TOOL_SURVEY_SITE,
+    TOOL_FIND_PLOT,
     TOOL_CHECK_ACCESS,
     TOOL_RENDER_REGION,
     TOOL_SUMMARIZE_HEIGHTMAP,

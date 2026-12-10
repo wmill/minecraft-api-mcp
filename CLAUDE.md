@@ -149,6 +149,7 @@ All endpoints extend the `APIEndpoint` base class, which provides:
 - `AreaLockEndpoint` - Acquire/renew/resize/release/list area reservations (`/api/area-locks`)
 - `TerrainSmoothEndpoint` - Ground smoothing (`POST /api/world/terrain/smooth`, MCP `smooth_terrain`): gaussian/median/bilateral filters or a flat pad, vegetation cleared, built/fluid columns masked; `dry_run` returns before/after relief and change maps; writes are lock-checked, snapshotted and recorded as an undoable `TERRAIN_SMOOTH` build (logic in `terrain/`)
 - `SiteSurveyEndpoint` - Read-only footprint assessment (`POST /api/world/blocks/survey`): walking-plane heights, slope, water/lava/vegetation coverage, cut/fill grading suggestion, overlapping reservations and builds; an optional `lock_id` leaves the caller's own reservation out of the overlaps and reports it as `own_reservation` (with `covers_footprint`) without renewing it; `include_grid` adds `ground_grid` (walking Y per column) (logic in `survey/`)
+- `PlotSearchEndpoint` - Read-only plot search (`POST /api/world/blocks/plots`, MCP `find_plot`): samples a search area of up to 65,536 columns (loaded chunks only, unloaded skipped and counted), avoids recorded builds' task boxes and reservations (plus `clearance`; own `lock_id` is free), and returns non-overlapping plots ranked by earthwork per column with walking Y and placement x/y/z/rotation (logic in `survey/PlotFinder`)
 - `AccessCheckEndpoint` - Read-only path check (`POST /api/world/access/check`, MCP `check_access`): start → named targets (optional `via` doorway) and an optional reachability map (`build_id` or cuboid) with per-level reachable counts and unreached indoor/outdoor groups; `player` profile is our own movement search, `villager` runs vanilla `PathNodeNavigator` with an unspawned villager (no ladders). `build_id` bounds come from a `BuildLookup` set in `APIServer.initializeBuildTaskSystem` (logic in `access/`)
 - `RegionCaptureEndpoint` - Read-only capture of a world cuboid or a recorded build plus margin as gzipped structure NBT (`GET /api/world/region/nbt`, untracked, never lock-checked); loaded chunks only (409 `chunks_not_loaded`), capped at `REGION_RENDER_MAX_VOLUME` (default 1,000,000). Parsing/bounds in pure `RegionCaptureRequest`; build bounds come from the same `BuildLookup` as `AccessCheckEndpoint`. `POST /api/world/region/composite` (multipart `nbt_file` + placement x/y/z/rotation) returns the site of a proposed NBT placement with the structure overlaid as placement would write it (`snapshot/StructureComposite`), headers add `X-Proposed-Bounds`; also read-only and outside `OperationHttp.mutation()`. Used by MCP `render_region` (see `docs/world-render.md`)
 - `BuildTaskEndpoint` - Build task management REST routes (one `registerX()` method per route) with database persistence; includes audit, replay, undo/redo, clone, translate, preview, and location query routes
@@ -196,7 +197,7 @@ Top-down terrain maps for LLM site reading (`POST /api/world/blocks/heightmap/ma
 #### Site Survey
 **Location**: `src/main/java/ca/waltermiller/mcpapi/survey/`
 
-`SiteSurvey` (pure measurement), `WorldSurveyTerrain` (column scans from `WORLD_SURFACE`, only already-loaded chunks, max 10,000 columns) and `SurveyOccupancy` (overlapping reservations and recorded builds). Never modifies blocks or renews locks. See `docs/site-survey.md`.
+`SiteSurvey` (pure measurement; `sampleLoaded` for partly loaded areas), `WorldSurveyTerrain` (column scans from `WORLD_SURFACE`, only already-loaded chunks, max 10,000 columns per survey), `SurveyOccupancy` (overlapping reservations and recorded builds; `buildFootprints` gives task boxes of builds still in the world) and `PlotFinder` (pure plot ranking: prefix-sum rejection, exact grading of survivors, automatic candidate step under a work budget, greedy non-overlapping picks). Never modifies blocks or renews locks. See `docs/site-survey.md`.
 
 #### Access Check
 **Location**: `src/main/java/ca/waltermiller/mcpapi/access/`
@@ -280,7 +281,7 @@ DB_PASSWORD=your_password
   - `area_locks.py` - `acquire_area_lock`, `update_area_lock`, `release_area_lock`, `list_area_locks`
   - `operations.py` - `get_operation` (poll an edit that came back `pending`)
   - `revisions.py` - `get_build_source`, `verify_build`, `revise_build` (recompile the recorded Starlark script with changes, or swap the schematic, and replace in place)
-  - `survey.py` - `survey_site`
+  - `survey.py` - `survey_site`, `find_plot`
   - `access.py` - `check_access` (text summary of targets, floors and unreached indoor areas)
   - `render.py` - `render_region` (capture a world region or build in context from the mod, upload it to the starlark service's `/renders`, return the preview image; cuts in world coordinates; `proposed` previews an artifact/schematic placement on its site via the mod's composite route before placing)
   - `terrain.py` - `smooth_terrain` (dry-run before/after/change images plus summary)
@@ -483,7 +484,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - Endpoint tests: `CheckedDimensionsTest`, `EntitySpawnSpecTest`, `BlocksEndpointTest`, `BlocksEndpointCoreTest`, `PrefabEndpointCoreTest`, `EndpointRefactoringTest`, `PlacementBoundsTest`, `GuardedPlacementTest`, `StructurePlacementEffectTest`
 - Build system tests: `TaskExecutorTest`, `BuildTaskEndpointTest`, `BuildTaskEndpointIntegrationTest`, `BuildServiceTest`, `BuildTaskTest`, `BoundingBoxTest`, `TaskDataValidatorTest`, `TaskDataTranslatorTest`, `LocationQueryServiceTest`, `AtomicQueueIntegrationTest` (queue atomicity, execution claims and the interrupted-execution sweep; gated behind `DB_TEST` and requires a `DB_NAME` containing `test`)
 - Area lock tests: `AreaLockServiceTest`, `AreaLockEndpointTest`
-- Site survey tests: `SiteSurveyTest`, `SiteSurveyEndpointTest`, `SurveyOccupancyTest`
+- Site survey tests: `SiteSurveyTest`, `SiteSurveyEndpointTest`, `SurveyOccupancyTest`, `PlotFinderTest`, `PlotSearchEndpointTest`
 - Region capture tests: `RegionCaptureRequestTest`, `RegionCaptureEndpointTest` (incl. the composite route), `StructureCompositeTest`
 - Access check tests: `PlayerAccessSearchTest` (fake `GridTerrain`: jumps, stairs, drops, ladders, trapdoors, door policies, via, limits, map), `AccessCheckEndpointTest`
 - Terrain smoothing tests: `TerrainSmootherTest`, `TerrainRewriterTest`, `TerrainSmoothEndpointTest`
@@ -504,6 +505,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - `test_build_revisions.py` - provenance sent with placements, `get_build_source`, `verify_build`, `revise_build` (Starlark and schematic)
 - `test_area_locks.py` - Lock tools, `lock_id` forwarding (incl. multipart), concurrent calls
 - `test_survey_site.py` - `survey_site` handler, own-reservation `lock_id`
+- `test_find_plot.py` - `find_plot` registration, plot/search summary text, errors, client payload
 - `test_get_heightmap.py` - `get_heightmap` compact rows (one line per Z, X in groups of 10)
 - `test_starlark_ground.py` - `build_starlark_structure(ground=...)`: footprint vs `PlacementBounds` for every rotation, relative heights, median reference, measured size, validation and survey errors
 - `test_check_access.py` - `check_access` registration, summary text and errors

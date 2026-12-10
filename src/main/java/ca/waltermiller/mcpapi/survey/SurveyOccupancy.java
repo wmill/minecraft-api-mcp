@@ -13,8 +13,33 @@ import java.util.Map;
 /** Optional build-history integration. Query on the HTTP thread, never the world thread. */
 public final class SurveyOccupancy {
     private volatile BuildRepository builds;
+    private volatile ca.waltermiller.mcpapi.buildtask.repository.TaskRepository tasks;
 
     public void setBuildRepository(BuildRepository repository) { builds = repository; }
+    public void setTaskRepository(ca.waltermiller.mcpapi.buildtask.repository.TaskRepository repository) { tasks = repository; }
+
+    /** Column rectangles of recorded builds still in the world; {@code status} is unavailable without history. */
+    public record Footprints(String status, int builds, List<PlotFinder.Obstacle> boxes) {}
+
+    /** The task boxes of builds intersecting {@code bounds} that are still in the world. */
+    public Footprints buildFootprints(String world, AreaBounds bounds) {
+        var buildRepository = builds;
+        var taskRepository = tasks;
+        if (buildRepository == null || taskRepository == null) return new Footprints("unavailable", 0, List.of());
+        var box = new BoundingBox(bounds.min_x(), bounds.min_y(), bounds.min_z(), bounds.max_x(), bounds.max_y(), bounds.max_z());
+        try {
+            var present = buildRepository.findByLocationIntersection(world, box).stream()
+                .filter(b -> !b.getStatus().removedFromWorld()).map(b -> b.getId()).collect(java.util.stream.Collectors.toSet());
+            var boxes = taskRepository.findByLocationIntersection(world, box).stream()
+                .filter(t -> present.contains(t.getBuildId()) && t.getCoordinates() != null)
+                .map(t -> new PlotFinder.Obstacle(t.getCoordinates().getMinX(), t.getCoordinates().getMinZ(),
+                    t.getCoordinates().getMaxX(), t.getCoordinates().getMaxZ()))
+                .toList();
+            return new Footprints("available", present.size(), boxes);
+        } catch (java.sql.SQLException e) {
+            return new Footprints("unavailable", 0, List.of());
+        }
+    }
 
     public record Overlaps(String status, Integer total, boolean truncated, List<Map<String, Object>> entries) {}
 

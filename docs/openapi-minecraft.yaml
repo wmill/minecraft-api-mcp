@@ -551,6 +551,99 @@ paths:
               schema:
                 $ref: "#/components/schemas/SiteSurveyError"
 
+  /api/world/blocks/plots:
+    post:
+      tags: [blocks]
+      summary: Rank building sites for a footprint inside a search area
+      operationId: findPlots
+      description: >-
+        Read-only; never modifies blocks or reserves land. Columns of the search area (at most 65,536)
+        are sampled on the server thread like the site survey, from already-loaded chunks only;
+        unloaded columns are skipped and counted. Candidate positions (step chosen automatically to
+        bound the work, always covering the far edge; the footprint also turned 90 degrees unless
+        allow_rotation is false) are rejected in order for unloaded, unresolved ground, lava, water
+        (above max_water), occupied (recorded builds' task boxes and reservations, widened by
+        clearance; the caller's lock_id is free land), relief and slope. Survivors are graded to the
+        lower median of their dry ground and ranked by cut+fill per column, then vegetation, max
+        step and distance from the area centre. Returned plots do not overlap. Rotated plots give a
+        CLOCKWISE_90 placement whose origin is the plot's north-east corner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [x1, z1, x2, z2, width, length]
+              properties:
+                x1: {type: integer}
+                z1: {type: integer}
+                x2: {type: integer}
+                z2: {type: integer}
+                width: {type: integer, minimum: 1, description: Footprint X extent; width*length <= 10000}
+                length: {type: integer, minimum: 1, description: Footprint Z extent}
+                world: {type: string, default: "minecraft:overworld"}
+                allow_rotation: {type: boolean, default: true}
+                max_relief: {type: integer, minimum: 0, nullable: true}
+                max_step: {type: integer, minimum: 0, nullable: true}
+                max_water: {type: number, minimum: 0, maximum: 1, default: 0}
+                clearance: {type: integer, minimum: 0, maximum: 32, default: 2}
+                limit: {type: integer, minimum: 1, maximum: 20, default: 5}
+                step: {type: integer, minimum: 0, maximum: 64, default: 0, description: 0 = automatic}
+                avoid_builds: {type: boolean, default: true}
+                avoid_reservations: {type: boolean, default: true}
+                lock_id: {type: string, minLength: 1, description: Caller's own reservation; not avoided, not renewed}
+      responses:
+        "200":
+          description: Ranked plots and a search summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  world: {type: string}
+                  area: {type: object, properties: {min_x: {type: integer}, min_z: {type: integer}, max_x: {type: integer}, max_z: {type: integer}}}
+                  footprint: {type: object, properties: {width: {type: integer}, length: {type: integer}}}
+                  plots:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        rank: {type: integer}
+                        bounds: {type: object, properties: {min_x: {type: integer}, min_z: {type: integer}, max_x: {type: integer}, max_z: {type: integer}}}
+                        rotated: {type: boolean}
+                        placement: {type: object, properties: {x: {type: integer}, y: {type: integer}, z: {type: integer}, rotation: {type: string, enum: [NONE, CLOCKWISE_90]}}}
+                        walking_y: {type: integer}
+                        ground: {type: object, properties: {min_y: {type: integer}, max_y: {type: integer}, range: {type: integer}}}
+                        max_step: {type: integer}
+                        cut_blocks: {type: integer}
+                        fill_blocks: {type: integer}
+                        earthwork_per_column: {type: number}
+                        vegetation_fraction: {type: number}
+                        water_fraction: {type: number}
+                  search:
+                    type: object
+                    properties:
+                      step: {type: integer}
+                      candidates: {type: integer}
+                      rejected: {type: object, additionalProperties: {type: integer}}
+                      unloaded_columns: {type: integer}
+                      builds: {type: object, properties: {status: {type: string, enum: [available, unavailable, skipped]}, count: {type: integer}}}
+                      reservations: {oneOf: [{type: integer}, {type: string, enum: [skipped]}]}
+                  limitations: {type: string}
+        "400":
+          description: Invalid request, ceiling dimension, or no loaded chunk in the area (code unloaded_chunks)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SiteSurveyError"
+        "504":
+          description: Timed out sampling on the server thread (code search_timeout)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SiteSurveyError"
+
   /api/world/region/nbt:
     get:
       tags: [blocks]

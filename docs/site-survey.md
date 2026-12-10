@@ -85,3 +85,39 @@ usable walking ground.
 
 Existing heightmap, placement, and lock APIs keep their behavior. Deploy the updated
 mod and MCP together to expose the new tool; no database migration is needed.
+
+## Finding a plot
+
+`find_plot` (HTTP `POST /api/world/blocks/plots`) answers "where should this go?" for a
+width x length footprint inside a search area of up to 65,536 columns (e.g. 256x256):
+
+```json
+{"x1": 3400, "z1": -150, "x2": 3600, "z2": 50, "width": 14, "length": 17, "max_relief": 6}
+```
+
+1. Every column of the area is sampled exactly as above, on the server thread, from loaded chunks
+   only. Unloaded columns are skipped and counted (`search.unloaded_columns`); only an area with no
+   loaded chunk at all is an error (`unloaded_chunks`).
+2. Obstacles: recorded builds still in the world (their task boxes, so an L-shaped town blocks only
+   what it covers) and reservations, each widened by `clearance` (default 2). Your own `lock_id`'s
+   reservation counts as free land and is not renewed.
+3. Candidate positions are tried every `step` columns (chosen automatically so grading stays under
+   about 25 million column visits, always including the area's far edge), in the given orientation
+   and turned 90 degrees unless `allow_rotation: false`. Cheap prefix-sum checks reject them in
+   order: `unloaded`, `unresolved_ground`, `lava`, `water` (more than `max_water`, default 0),
+   `occupied`. Survivors are graded like a survey (walking Y = lower median of dry ground, cut/fill
+   to it) and rejected for `relief` (`max_relief`) or `slope` (`max_step`). Each rejected position is
+   counted once, under its first failure, in `search.rejected`.
+4. Ranking: earthwork (cut + fill) per column, then vegetation share, max step and distance from the
+   area's centre. Plots are picked greedily so none overlaps another, which makes the list usable
+   as sites for several buildings.
+
+Each plot has its bounds, `walking_y`, ground range, `max_step`, cut/fill, vegetation and water
+fractions, and a `placement`: `{x: min_x, z: min_z, rotation: NONE}`, or for a rotated plot
+`{x: max_x, z: min_z, rotation: CLOCKWISE_90}` (the NBT placement pivot), with `y` the walking Y.
+Those are the arguments for `place_starlark_structure`/`place_schematic` and
+`render_region(proposed=...)`.
+
+The same limitations as the survey apply: logs and leaves are vegetation, not ground; roofs can count
+as ground; unrecorded construction is not detected; nothing is reserved. Sampling a full 256x256 area
+reads a few hundred thousand blocks on the server thread in one go.

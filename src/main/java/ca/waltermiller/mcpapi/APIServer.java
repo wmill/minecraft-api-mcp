@@ -73,6 +73,7 @@ public class APIServer {
         new EntitiesEndpoint(app, server, logger);
         new BlocksEndpoint(app, server, logger, locks);
         new ca.waltermiller.mcpapi.endpoints.SiteSurveyEndpoint(app, server, locks, surveyOccupancy);
+        new ca.waltermiller.mcpapi.endpoints.PlotSearchEndpoint(app, server, locks, surveyOccupancy);
         var accessEndpoint = new ca.waltermiller.mcpapi.endpoints.AccessCheckEndpoint(app, server);
         var regionEndpoint = new ca.waltermiller.mcpapi.endpoints.RegionCaptureEndpoint(app, server);
         new PlayersEndpoint(app, server, logger);
@@ -139,6 +140,7 @@ public class APIServer {
         nbtEndpoint.setBuildService(buildService);
         terrainEndpoint.setBuildService(buildService);
         surveyOccupancy.setBuildRepository(buildRepository);
+        surveyOccupancy.setTaskRepository(taskRepository);
         ca.waltermiller.mcpapi.endpoints.AccessCheckEndpoint.BuildLookup buildLookup = id -> {
             var build = buildRepository.findById(id);
             if (build.isEmpty()) return java.util.Optional.empty();

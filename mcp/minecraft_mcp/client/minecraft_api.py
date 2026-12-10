@@ -369,6 +369,14 @@ class MinecraftAPIClient:
             response.raise_for_status()
             return response.json()
 
+    async def find_plots(self, payload: dict) -> dict:
+        """Ranked building sites for a footprint inside a search area (read-only)."""
+        body = {key: value for key, value in payload.items() if value is not None}
+        async with self._http_client(timeout=40.0) as client:
+            response = await client.post(f"{self.base_url}/api/world/blocks/plots", json=body)
+            response.raise_for_status()
+            return response.json()
+
     async def capture_region(self, params: dict) -> tuple[bytes, dict[str, str]]:
         """Gzipped structure NBT of a world cuboid (or a build plus margin) and the X-Region-*/X-Build-* headers."""
         query = {key: str(value) for key, value in params.items() if value is not None}
