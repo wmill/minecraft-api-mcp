@@ -150,7 +150,7 @@ All endpoints extend the `APIEndpoint` base class, which provides:
 - `TerrainSmoothEndpoint` - Ground smoothing (`POST /api/world/terrain/smooth`, MCP `smooth_terrain`): gaussian/median/bilateral filters or a flat pad, vegetation cleared, built/fluid columns masked; `dry_run` returns before/after relief and change maps; writes are lock-checked, snapshotted and recorded as an undoable `TERRAIN_SMOOTH` build (logic in `terrain/`)
 - `SiteSurveyEndpoint` - Read-only footprint assessment (`POST /api/world/blocks/survey`): walking-plane heights, slope, water/lava/vegetation coverage, cut/fill grading suggestion, overlapping reservations and builds; an optional `lock_id` leaves the caller's own reservation out of the overlaps and reports it as `own_reservation` (with `covers_footprint`) without renewing it; `include_grid` adds `ground_grid` (walking Y per column) (logic in `survey/`)
 - `AccessCheckEndpoint` - Read-only path check (`POST /api/world/access/check`, MCP `check_access`): start → named targets (optional `via` doorway) and an optional reachability map (`build_id` or cuboid) with per-level reachable counts and unreached indoor/outdoor groups; `player` profile is our own movement search, `villager` runs vanilla `PathNodeNavigator` with an unspawned villager (no ladders). `build_id` bounds come from a `BuildLookup` set in `APIServer.initializeBuildTaskSystem` (logic in `access/`)
-- `RegionCaptureEndpoint` - Read-only capture of a world cuboid or a recorded build plus margin as gzipped structure NBT (`GET /api/world/region/nbt`, untracked, never lock-checked); loaded chunks only (409 `chunks_not_loaded`), capped at `REGION_RENDER_MAX_VOLUME` (default 1,000,000). Parsing/bounds in pure `RegionCaptureRequest`; build bounds come from the same `BuildLookup` as `AccessCheckEndpoint`. Used by MCP `render_region` (see `docs/world-render.md`)
+- `RegionCaptureEndpoint` - Read-only capture of a world cuboid or a recorded build plus margin as gzipped structure NBT (`GET /api/world/region/nbt`, untracked, never lock-checked); loaded chunks only (409 `chunks_not_loaded`), capped at `REGION_RENDER_MAX_VOLUME` (default 1,000,000). Parsing/bounds in pure `RegionCaptureRequest`; build bounds come from the same `BuildLookup` as `AccessCheckEndpoint`. `POST /api/world/region/composite` (multipart `nbt_file` + placement x/y/z/rotation) returns the site of a proposed NBT placement with the structure overlaid as placement would write it (`snapshot/StructureComposite`), headers add `X-Proposed-Bounds`; also read-only and outside `OperationHttp.mutation()`. Used by MCP `render_region` (see `docs/world-render.md`)
 - `BuildTaskEndpoint` - Build task management REST routes (one `registerX()` method per route) with database persistence; includes audit, replay, undo/redo, clone, translate, preview, and location query routes
 - `TaskExecutor` - Executes queued build tasks on the Minecraft server thread; generic `executeAsync`/`dispatch` helpers parse task data and route it to the endpoint cores
 
@@ -177,6 +177,7 @@ Top-down terrain maps for LLM site reading (`POST /api/world/blocks/heightmap/ma
 #### Placement Snapshots (Undo / Dry Run)
 **Location**: `src/main/java/ca/waltermiller/mcpapi/snapshot/`
 
+- `StructureComposite` - pure overlay of a structure template on a captured region (NBT placement semantics, injected state rotation) for pre-placement previews
 - `SnapshotStore` - gzipped structure NBT per build id in `BUILD_SNAPSHOT_DIR` (default `<run dir>/build-snapshots`), capped by `BUILD_SNAPSHOT_MAX_VOLUME` voxels (default 2,000,000)
 - `RegionSnapshot` - server-thread capture/restore, the dry-run template-vs-world scan (optionally over a snapshot overlay for revision previews) and `verify` drift scan
 - `TemplateDrift` - pure tally for `verify_build` (match %, missing/extra/changed, top differences, samples)
@@ -281,7 +282,7 @@ DB_PASSWORD=your_password
   - `revisions.py` - `get_build_source`, `verify_build`, `revise_build` (recompile the recorded Starlark script with changes, or swap the schematic, and replace in place)
   - `survey.py` - `survey_site`
   - `access.py` - `check_access` (text summary of targets, floors and unreached indoor areas)
-  - `render.py` - `render_region` (capture a world region or build in context from the mod, upload it to the starlark service's `/renders`, return the preview image; cuts in world coordinates)
+  - `render.py` - `render_region` (capture a world region or build in context from the mod, upload it to the starlark service's `/renders`, return the preview image; cuts in world coordinates; `proposed` previews an artifact/schematic placement on its site via the mod's composite route before placing)
   - `terrain.py` - `smooth_terrain` (dry-run before/after/change images plus summary)
   - `schematics.py` - Optional schematic search, tags, metadata lookup, preview images, and NBT placement orchestration
   - `starlark.py` - Optional Starlark build/preview/place, docs, examples, and script library tools
@@ -406,7 +407,7 @@ STARLARK_PREVIEW_TIMEOUT_S=30            # wall-clock cap for rendering one arti
 
 **MCP tools using this service:**
 - `build_starlark_structure` — compile source; failure text lists numbered diagnostics for the edit loop; `include_preview` attaches a small iso render (best-effort); an optional `placement` object compiles and places in one call; an optional `ground` object surveys the footprint (`survey_site` grid, rotated with the placement via `utils/ground.py`) and passes `ground[x][z]` = walking Y minus the placement y (else the median) as an entry prop. The grid is recorded with the placement's props, so `revise_build` recompiles against the original terrain; footprint size comes from `ground.width/length`, `root_size`, props `width`/`length`, or a first build without the grid. Library helpers that consume it live in the submodule's `lib/terrain.star`
-- `render_region` — render a live world region or placed build in context through `/renders` (see `docs/world-render.md`)
+- `render_region` — render a live world region or placed build in context through `/renders`, or with `proposed` an artifact/schematic composited onto its site before placement (see `docs/world-render.md`)
 - `get_starlark_preview` — preview sheet or single view of a compiled artifact as MCP image content; `cut_x`/`cut_y`/`cut_z` and `view="floors"` show interiors
 - `place_starlark_structure` — fetch artifact NBT, apply its `y_offset`, place via the mod's NBT placement endpoint
 - `get_starlark_docs`
@@ -483,7 +484,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - Build system tests: `TaskExecutorTest`, `BuildTaskEndpointTest`, `BuildTaskEndpointIntegrationTest`, `BuildServiceTest`, `BuildTaskTest`, `BoundingBoxTest`, `TaskDataValidatorTest`, `TaskDataTranslatorTest`, `LocationQueryServiceTest`, `AtomicQueueIntegrationTest` (queue atomicity, execution claims and the interrupted-execution sweep; gated behind `DB_TEST` and requires a `DB_NAME` containing `test`)
 - Area lock tests: `AreaLockServiceTest`, `AreaLockEndpointTest`
 - Site survey tests: `SiteSurveyTest`, `SiteSurveyEndpointTest`, `SurveyOccupancyTest`
-- Region capture tests: `RegionCaptureRequestTest`, `RegionCaptureEndpointTest`
+- Region capture tests: `RegionCaptureRequestTest`, `RegionCaptureEndpointTest` (incl. the composite route), `StructureCompositeTest`
 - Access check tests: `PlayerAccessSearchTest` (fake `GridTerrain`: jumps, stairs, drops, ladders, trapdoors, door policies, via, limits, map), `AccessCheckEndpointTest`
 - Terrain smoothing tests: `TerrainSmootherTest`, `TerrainRewriterTest`, `TerrainSmoothEndpointTest`
 - Preview tests: `BlockGridTest`, `IsoRendererTest`, `PaletteTest`, `TerrainMapRendererTest`, `SurfaceCategoryTest`
@@ -506,7 +507,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - `test_get_heightmap.py` - `get_heightmap` compact rows (one line per Z, X in groups of 10)
 - `test_starlark_ground.py` - `build_starlark_structure(ground=...)`: footprint vs `PlacementBounds` for every rotation, relative heights, median reference, measured size, validation and survey errors
 - `test_check_access.py` - `check_access` registration, summary text and errors
-- `test_render_region.py` - `render_region` capture→upload→image orchestration, world→local cuts, error hints, client HTTP contract
+- `test_render_region.py` - `render_region` capture→upload→image orchestration, world→local cuts, error hints, client HTTP contract, `proposed` placement previews (offsets, validation, composite client)
 - `test_teleport_player.py` - `teleport_player` handler
 - `test_spawn_entity.py` - `spawn_entity` options schema, passenger payload conversion, tree summary and 400 messages
 - `test_terrain_map.py` - `map_terrain` images, summary text and errors

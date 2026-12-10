@@ -366,7 +366,11 @@ TOOL_RENDER_REGION = Tool(
         "tokens): iso from the south-east, top-down plan (north up) and the four elevations. view='floors' gives "
         "a plan of every detected storey; cut_y/cut_x/cut_z (WORLD coordinates) slice it open. A single "
         "top/side/section view is framed like map_terrain's maps, with a world-coordinate grid and (top) spot "
-        "heights, so positions can be read off it. Read-only; only "
+        "heights, so positions can be read off it. 'proposed' previews a placement BEFORE making it: a Starlark "
+        "artifact_id or schematic_id at the x/y/z/rotation you would pass to place_starlark_structure or "
+        "place_schematic (same offsets), overlaid on the live site exactly as the placement would write it, so you "
+        "can check terrain fit, buried or floating foundations and clashes with neighbours, then adjust and "
+        "re-render. Read-only; only "
         "already-loaded chunks can be rendered; at most 1,000,000 blocks. Needs the starlark service."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
@@ -374,15 +378,33 @@ TOOL_RENDER_REGION = Tool(
         "type": "object",
         "properties": {
             "build_id": {"type": "string", "description": "Recorded build to render with its surroundings (instead of a cuboid)"},
+            "proposed": {
+                "type": "object",
+                "description": ("Preview a placement that has not been made: the structure is overlaid on its site "
+                                "(footprint widened by margin/below/above). Give instead of build_id or a cuboid"),
+                "properties": {
+                    "artifact_id": {"type": "string", "description": "Compiled Starlark artifact (slk_...)"},
+                    "schematic_id": {"type": "string", "description": "Catalog schematic"},
+                    **{key: dict(_INT32, description="Placement position, as for the place tool")
+                       for key in ("x", "y", "z")},
+                    "rotation": {"type": "string", "enum": ["NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"],
+                                 "default": "NONE"},
+                    "apply_offset": {"type": "boolean", "default": True,
+                                     "description": ("Apply the artifact's y_offset / the schematic's ground offset, "
+                                                     "like the place tools' apply_y_offset / apply_ground_offset")},
+                },
+                "required": ["x", "y", "z"],
+                "additionalProperties": False,
+            },
             **{key: dict(_INT32, description="Cuboid corner (inclusive); give all six instead of build_id")
                for key in ("x1", "y1", "z1", "x2", "y2", "z2")},
             "world": {"type": "string", "default": "minecraft:overworld"},
             "margin": {"type": "integer", "minimum": 0, "maximum": 32, "default": 6,
-                       "description": "With build_id: blocks of surroundings on each horizontal side"},
+                       "description": "With build_id or proposed: blocks of surroundings on each horizontal side"},
             "below": {"type": "integer", "minimum": 0, "maximum": 32, "default": 3,
-                      "description": "With build_id: blocks of ground under the build's lowest block"},
+                      "description": "With build_id or proposed: blocks of ground under the build's lowest block"},
             "above": {"type": "integer", "minimum": 0, "maximum": 32, "default": 4,
-                      "description": "With build_id: blocks of air over the build's highest block"},
+                      "description": "With build_id or proposed: blocks of air over the build's highest block"},
             "view": {
                 "type": "string",
                 "enum": ["sheet", "iso", "top", "north", "south", "east", "west", "section", "floors"],
@@ -2372,7 +2394,8 @@ TOOL_GET_STARLARK_PREVIEW = Tool(
         "With a cut, 'sheet' shows a cutaway iso and the section side by side, 'iso' the cutaway only, "
         "'section' the flat cross-section only. Colors are flat per block type (no textures); single "
         "top/side/section views add a local-coordinate grid, and the top view spot heights and height shading. "
-        "A single view at max_px=768 costs about 800 tokens."
+        "A single view at max_px=768 costs about 800 tokens. To see it on its site before placing, use "
+        "render_region with proposed={artifact_id, x, y, z, rotation}."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
     inputSchema={

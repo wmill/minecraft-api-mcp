@@ -169,3 +169,94 @@ async def test_clients_match_http_contract(monkeypatch):
     assert dict(seen[2].url.params) == {"max_px": "512", "annotate": "false"}
     await StarlarkServiceClient("http://slk").get_artifact_preview("rgn_0123456789abcdef", "top")
     assert "annotate" not in seen[3].url.params  # the service frames single views by default
+
+
+COMPOSITE_INFO = {**INFO, "x-proposed-bounds": "106,63,-14,113,70,-7"}
+
+
+@pytest.fixture
+def proposed_clients(clients, monkeypatch):
+    api, service = clients
+    api.composite_region.return_value = (NBT, dict(COMPOSITE_INFO))
+    service.get_artifact.return_value = {"artifact_id": "slk_1", "y_offset": -2}
+    service.get_artifact_nbt.return_value = b"artifact-nbt"
+    schematics = AsyncMock()
+    schematics.get_schematic.return_value = {"image_metadata": {"placement": {"ground_level": 3}}}
+    schematics.get_schematic_nbt.return_value = b"schematic-nbt"
+    monkeypatch.setattr(render, "_schematic_client", lambda: schematics)
+    return api, service, schematics
+
+
+@pytest.mark.asyncio
+async def test_proposed_artifact_is_composited_at_its_real_placement_y(proposed_clients):
+    api, service, _ = proposed_clients
+    result = await handle_render_region(
+        api, proposed={"artifact_id": "slk_1", "x": 110, "y": 65, "z": -10, "rotation": "clockwise_90"}, margin=2)
+    assert not result.isError, text(result)
+    api.capture_region.assert_not_awaited()
+    # y_offset -2 applies like place_starlark_structure.
+    api.composite_region.assert_awaited_once_with(
+        b"artifact-nbt", "slk_1.nbt", {"world": None, "margin": 2, "below": None, "above": None,
+                                       "x": 110, "y": 63, "z": -10, "rotation": "CLOCKWISE_90"})
+    service.upload_render.assert_awaited_once_with(NBT, "100,60,-20", "minecraft:overworld")
+    body = text(result)
+    assert "nothing was placed" in body
+    assert "place_starlark_structure(x=110, y=65, z=-10, rotation CLOCKWISE_90)" in body
+    assert "y_offset -2" in body and "x 106..113, y 63..70, z -14..-7" in body
+
+
+@pytest.mark.asyncio
+async def test_proposed_schematic_uses_ground_offset_unless_disabled(proposed_clients):
+    api, _, schematics = proposed_clients
+    await handle_render_region(api, proposed={"schematic_id": "s1", "x": 0, "y": 70, "z": 0})
+    assert api.composite_region.await_args.args[2]["y"] == 67
+    await handle_render_region(api, proposed={"schematic_id": "s1", "x": 0, "y": 70, "z": 0, "apply_offset": False})
+    assert api.composite_region.await_args.args[2]["y"] == 70
+    assert "place_schematic(" in text(await handle_render_region(api, proposed={"schematic_id": "s1", "x": 0, "y": 70, "z": 0}))
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"proposed": {"x": 0, "y": 0, "z": 0}}, "exactly one of artifact_id or schematic_id"),
+    ({"proposed": {"artifact_id": "a", "schematic_id": "b", "x": 0, "y": 0, "z": 0}}, "exactly one"),
+    ({"proposed": {"artifact_id": "a", "x": 0, "z": 0}}, "proposed.y is required"),
+    ({"proposed": {"artifact_id": "a", "x": 0, "y": 0, "z": 0, "rotation": "LEFT"}}, "proposed.rotation"),
+    ({"proposed": {"artifact_id": "a", "x": 0, "y": 0, "z": 0}, "build_id": "b"}, "Give proposed on its own"),
+])
+@pytest.mark.asyncio
+async def test_invalid_proposed(proposed_clients, kwargs, message):
+    api, _, _ = proposed_clients
+    result = await handle_render_region(api, **kwargs)
+    assert result.isError and message in text(result)
+    api.composite_region.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_proposed_missing_artifact_and_unloaded_site(proposed_clients):
+    api, service, _ = proposed_clients
+    service.get_artifact.side_effect = status_error(404, {"detail": "not found"})
+    result = await handle_render_region(api, proposed={"artifact_id": "slk_gone", "x": 0, "y": 0, "z": 0})
+    assert result.isError and "artifact_not_found" in text(result) and "build_starlark_structure" in text(result)
+
+    service.get_artifact.side_effect = None
+    api.composite_region.side_effect = status_error(
+        409, {"code": "chunks_not_loaded", "error": "1 chunk(s) not loaded", "missing_chunks": [{"x": 6, "z": -1}]})
+    result = await handle_render_region(api, proposed={"artifact_id": "slk_1", "x": 0, "y": 0, "z": 0})
+    assert result.isError and "chunks 6,-1" in text(result)
+
+
+@pytest.mark.asyncio
+async def test_composite_client_posts_multipart():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["body"] = request.content
+        return httpx.Response(200, content=NBT, headers={"X-Region-Origin": "1,2,3", "X-Proposed-Bounds": "1,2,3,4,5,6"})
+
+    client = MinecraftAPIClient("http://mc")
+    transport = httpx.MockTransport(handler)
+    client._http_client = lambda **kwargs: httpx.AsyncClient(transport=transport)
+    data, info = await client.composite_region(b"nbt-bytes", "a.nbt", {"x": 1, "y": 2, "z": 3, "margin": None})
+    assert data == NBT and info == {"x-region-origin": "1,2,3", "x-proposed-bounds": "1,2,3,4,5,6"}
+    assert seen["path"] == "/api/world/region/composite"
+    assert b'name="nbt_file"' in seen["body"] and b"nbt-bytes" in seen["body"] and b'name="margin"' not in seen["body"]

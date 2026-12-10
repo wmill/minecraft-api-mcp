@@ -5,9 +5,15 @@ import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.endpoints.RegionCaptureRequest.RegionException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javalin.Javalin;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtInt;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtList;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -35,6 +41,9 @@ class RegionCaptureEndpointTest {
                     return bounds.max_x() > 1000 ? List.of(Map.of("x", 63, "z", 0)) : List.of();
                 }
                 @Override public byte[] capture(AreaBounds bounds) { captured.add(bounds); return NBT; }
+                @Override public byte[] composite(AreaBounds bounds, NbtCompound template, RegionCaptureRequest.Proposal proposal) {
+                    throw new AssertionError("not a composite");
+                }
             };
             var endpoint = new RegionCaptureEndpoint(app, Runnable::run, name -> {
                 if (name != null && !name.equals("minecraft:overworld")) throw new RegionException(400, "invalid_request", "Unknown world");
@@ -71,6 +80,79 @@ class RegionCaptureEndpointTest {
             assertError(get(app, "build_id=" + UUID.randomUUID()), 404, "build_not_found");
             assertError(get(app, byBuild + "&world=minecraft:the_nether"), 400, "invalid_request");
         } finally { app.stop(); }
+    }
+
+    @Test void compositesAProposedPlacement() throws Exception {
+        var app = Javalin.create();
+        List<Object[]> calls = new ArrayList<>();
+        try {
+            var reader = new RegionCaptureEndpoint.RegionReader() {
+                @Override public List<Map<String, Integer>> missingChunks(AreaBounds bounds) {
+                    return bounds.min_x() < -1000 ? List.of(Map.of("x", -63, "z", 0)) : List.of();
+                }
+                @Override public byte[] capture(AreaBounds bounds) { throw new AssertionError("not a capture"); }
+                @Override public byte[] composite(AreaBounds bounds, NbtCompound template, RegionCaptureRequest.Proposal proposal) {
+                    calls.add(new Object[] {bounds, template, proposal});
+                    return NBT;
+                }
+            };
+            new RegionCaptureEndpoint(app, Runnable::run,
+                name -> new RegionCaptureEndpoint.WorldRegion("minecraft:overworld", -64, 319, reader), 100_000);
+            app.start(0);
+            byte[] template = template(3, 2, 2);
+
+            var ok = post(app, template, Map.of("x", "10", "y", "64", "z", "20", "rotation", "clockwise_90"));
+            assertThat(ok.statusCode()).isEqualTo(200);
+            assertThat(ok.body()).isEqualTo(NBT);
+            // CLOCKWISE_90 of a 3x2 footprint at (10, 20) covers x 9..10, z 20..22 (PlacementBounds.structure).
+            assertThat(ok.headers().firstValue("X-Proposed-Bounds")).contains("9,64,20,10,65,22");
+            assertThat(ok.headers().firstValue("X-Region-Origin")).contains("3,61,14");
+            assertThat(calls.getLast()[0]).isEqualTo(new AreaBounds(3, 61, 14, 16, 69, 28));
+            assertThat(((NbtCompound) calls.getLast()[1]).getListOrEmpty("size").getInt(0, 0)).isEqualTo(3);
+            assertThat(((RegionCaptureRequest.Proposal) calls.getLast()[2]).rotation()).isEqualTo("CLOCKWISE_90");
+
+            var plain = post(app, template, Map.of("x", "0", "y", "64", "z", "0", "margin", "0", "below", "0", "above", "0"));
+            assertThat(plain.headers().firstValue("X-Region-Size")).contains("3,2,2");
+
+            assertError(post(app, template, Map.of("x", "0", "y", "64")), 400, "invalid_request");
+            assertError(post(app, template, Map.of("x", "0", "y", "64", "z", "0", "rotation", "sideways")), 400, "invalid_request");
+            assertError(post(app, template, Map.of("x", "0", "y", "64", "z", "0", "margin", "99")), 400, "invalid_request");
+            assertError(post(app, template(1, 1, 0), Map.of("x", "0", "y", "64", "z", "0")), 400, "invalid_structure");
+            assertError(post(app, new byte[] {1, 2, 3}, Map.of("x", "0", "y", "64", "z", "0")), 400, "invalid_structure");
+            assertError(post(app, template(100, 100, 100), Map.of("x", "0", "y", "0", "z", "0")), 400, "region_too_large");
+            assertError(post(app, template, Map.of("x", "-2000", "y", "64", "z", "0")), 409, "chunks_not_loaded");
+            assertError(post(app, null, Map.of("x", "0", "y", "64", "z", "0")), 400, "invalid_request");
+        } finally { app.stop(); }
+    }
+
+    private static byte[] template(int sx, int sy, int sz) throws Exception {
+        var nbt = new NbtCompound();
+        var size = new NbtList();
+        for (int v : new int[] {sx, sy, sz}) size.add(NbtInt.of(v));
+        nbt.put("size", size);
+        var out = new ByteArrayOutputStream();
+        NbtIo.writeCompressed(nbt, out);
+        return out.toByteArray();
+    }
+
+    private static HttpResponse<byte[]> post(Javalin app, byte[] file, Map<String, String> form) throws Exception {
+        String boundary = "----composite" + UUID.randomUUID();
+        var body = new ByteArrayOutputStream();
+        for (var field : form.entrySet()) {
+            body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + field.getKey() + "\"\r\n\r\n"
+                + field.getValue() + "\r\n").getBytes(StandardCharsets.UTF_8));
+        }
+        if (file != null) {
+            body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"nbt_file\"; filename=\"s.nbt\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            body.write(file);
+            body.write("\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + app.port() + RegionCaptureEndpoint.COMPOSITE_PATH))
+            .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+            .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofByteArray());
     }
 
     private static void assertError(HttpResponse<byte[]> response, int status, String code) throws Exception {
