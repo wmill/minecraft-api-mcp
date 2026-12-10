@@ -48,6 +48,11 @@ Each group returns `status`, `total`, `truncated`, and up to five `entries`.
 Labels/names are capped at 80 characters. Reservation entries never include tokens.
 Build entries include ID, name, and status, including unfinished/failed records.
 
+`include_grid: true` (HTTP only) adds `ground_grid`, the walking-plane Y of
+every column, indexed `[x - min_x][z - min_z]`, null where unresolved.
+`build_starlark_structure(ground=...)` uses it to pass a build's terrain to its
+script.
+
 Pass your own reservation's token as `lock_id` to keep it out of
 `reservations`. It is reported as `own_reservation` instead: `status: active`
 with its label, bounds, expiry and `covers_footprint` (same world and every

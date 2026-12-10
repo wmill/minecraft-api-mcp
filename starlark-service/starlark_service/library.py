@@ -163,6 +163,18 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+def is_grid(value: Any) -> bool:
+    """A 2-D list, such as a site's `ground` heights: site-specific data, not a reusable setting."""
+    return isinstance(value, list) and bool(value) and all(isinstance(row, list) for row in value)
+
+
+def strip_grid_props(props: dict[str, Any] | None) -> tuple[dict[str, Any], list[str]]:
+    """Props without grid values (kept out of the git-tracked meta.json), and the names dropped."""
+    props = props or {}
+    dropped = sorted(name for name, value in props.items() if is_grid(value))
+    return {name: value for name, value in props.items() if name not in dropped}, dropped
+
+
 def save_version(library_dir: Path, name: str, source: str, build: dict[str, Any], *,
                  title: str | None, description: str | None, tags: list[str] | None,
                  author: str | None, notes: str | None, parent: str | None,

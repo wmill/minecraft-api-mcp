@@ -1967,6 +1967,10 @@ components:
           type: string
           minLength: 1
           description: The caller's own reservation token. It is left out of `reservations` and reported as `own_reservation` instead; it is never renewed.
+        include_grid:
+          type: boolean
+          default: false
+          description: Also return `ground_grid`, the walking-plane Y of every column.
 
     RegionCaptureError:
       type: object
@@ -2200,6 +2204,12 @@ components:
                       label: {type: string, maxLength: 80}
                       bounds: {$ref: "#/components/schemas/AreaBounds"}
                       expires_at: {type: string, format: date-time}
+        ground_grid:
+          description: Present only with `include_grid`. Walking-plane Y per column, indexed [x - bounds.min_x][z - bounds.min_z]; null where unresolved.
+          type: array
+          items:
+            type: array
+            items: {type: [integer, "null"]}
         own_reservation:
           description: Present only when the request sent `lock_id`. Never includes the token.
           type: object

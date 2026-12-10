@@ -17,7 +17,8 @@ from ..client.starlark_service import StarlarkServiceClient
 from ..config import STARLARK_SERVICE_URL
 from ..utils.formatting import area_lock_error, format_dry_run, format_success_response, undo_hint
 from ..utils.starlark_diagnostics import compact_diagnostics, diagnostic_text
-from ..utils.starlark_models import Placement, StarlarkResult
+from ..utils import ground as terrain
+from ..utils.starlark_models import GroundSpec, Placement, StarlarkResult
 
 THUMBNAIL_PX = 384
 ORIENTATION_NOTE = ("Top view has north up and east right; side views are elevations seen from that side "
@@ -243,18 +244,130 @@ async def _with_thumbnail(result: CallToolResult, client: StarlarkServiceClient,
     return result
 
 
+GROUND_MAX_COLUMNS = 10_000
+
+
+class GroundError(Exception):
+    """A ground request that cannot be satisfied; carries the failure result to return."""
+
+    def __init__(self, result: CallToolResult):
+        super().__init__(result.content[0].text)
+        self.result = result
+
+
+def _ground_failure(message: str, hint: str | None = None) -> GroundError:
+    return GroundError(_failure("ground_unavailable", message, hint, compilation_ok=False))
+
+
+async def _ground_prop(api_client: MinecraftAPIClient, client: StarlarkServiceClient, spec: GroundSpec,
+                       target: Placement | None, source: str, entry: str, props: dict[str, Any],
+                       root_size: list[int] | None) -> tuple[list[list[int | None]], dict[str, Any]]:
+    """Survey the build's footprint and return (grid, info) for the `spec.prop` entry parameter."""
+    if spec.prop in props:
+        raise GroundError(_failure("invalid_request", f"props already has '{spec.prop}'; ground would replace it.",
+                                   "Drop it from props, or pick another ground.prop."))
+    resolved_values = {}
+    for name, default in (("x", None), ("z", None), ("y", None), ("world", "minecraft:overworld"), ("rotation", "NONE")):
+        given, placed = getattr(spec, name), getattr(target, name) if target is not None else None
+        if given is not None and placed is not None and given != placed:
+            raise GroundError(_failure("invalid_request", f"ground.{name} ({given}) differs from placement.{name} ({placed}).",
+                                       f"Omit ground.{name}; it defaults to the placement's so the terrain lines up."))
+        resolved_values[name] = given if given is not None else placed if placed is not None else default
+    x0, z0 = resolved_values["x"], resolved_values["z"]
+    if x0 is None or z0 is None:
+        raise GroundError(_failure("invalid_request", "ground needs the world column of local x=0, z=0.",
+                                   "Give ground.x and ground.z, or a placement."))
+    width, length = spec.width, spec.length
+    for candidate in ((root_size[0], root_size[2]) if root_size else (None, None),
+                      (props.get("width"), props.get("length"))):
+        width = width if width is not None else candidate[0] if isinstance(candidate[0], int) else None
+        length = length if length is not None else candidate[1] if isinstance(candidate[1], int) else None
+    measured = False
+    if width is None or length is None:
+        # Learn the footprint from a build without the grid (the entry must default the prop, e.g. ground=None).
+        first = await client.build(source, entry=entry, props=props, root_size=root_size)
+        if not first.get("ok"):
+            compact = compact_diagnostics(first)
+            raise GroundError(_response(compact, "Building without the ground grid (to learn the footprint) failed. "
+                                        f"Give the entry a default for '{spec.prop}' (e.g. {spec.prop}=None), or pass "
+                                        "ground.width/length.\n" + diagnostic_text(compact)))
+        width = width if width is not None else first["size"][0]
+        length = length if length is not None else first["size"][2]
+        measured = True
+    if width * length > GROUND_MAX_COLUMNS:
+        raise GroundError(_failure("invalid_request", f"ground footprint {width}x{length} exceeds {GROUND_MAX_COLUMNS} columns.",
+                                   "Split the build, or pass ground.width/length for the part that follows the terrain."))
+    rotation, world = resolved_values["rotation"], resolved_values["world"]
+    min_x, min_z, max_x, max_z = terrain.footprint(x0, z0, width, length, rotation)
+    try:
+        survey = await api_client.survey_site(min_x, min_z, max_x, max_z, world, include_grid=True)
+    except httpx.HTTPStatusError as exc:
+        try:
+            body = exc.response.json()
+        except ValueError:
+            body = {}
+        hint = ("Load those chunks first (e.g. teleport a player nearby), then retry."
+                if body.get("code") == "unloaded_chunks" else None)
+        raise _ground_failure(f"Ground survey failed: {body.get('error') or exc}", hint) from exc
+    except httpx.HTTPError as exc:
+        raise _ground_failure(f"Ground survey unavailable: {exc}") from exc
+    world_grid = survey.get("ground_grid")
+    if not isinstance(world_grid, list):
+        raise _ground_failure("The Minecraft API did not return a ground grid; it may predate the ground option.",
+                              "Rebuild and restart the mod.")
+    reference_y = resolved_values["y"]
+    if reference_y is None:
+        values = [v for column in world_grid for v in column if v is not None]
+        if not values:
+            raise _ground_failure("No column in the footprint has resolvable ground.",
+                                  "Pass ground.y (or a placement) to choose the reference Y yourself.")
+        reference_y = terrain.median(values)
+    grid = terrain.local_grid(world_grid, min_x, min_z, x0, z0, width, length, rotation, reference_y)
+    values = terrain.resolved(grid)
+    info = {"prop": spec.prop, "origin": {"x": x0, "z": z0}, "world": world, "rotation": rotation,
+            "size": [width, length], "reference_y": reference_y, "size_measured": measured,
+            "min": min(values) if values else None, "max": max(values) if values else None,
+            "unresolved_columns": width * length - len(values),
+            "water_fraction": (survey.get("water") or {}).get("fraction")}
+    return grid, info
+
+
+def _ground_text(info: dict[str, Any], placed: bool) -> str:
+    size = "x".join(str(n) for n in info["size"])
+    text = (f"Ground: {size} columns from world ({info['origin']['x']}, {info['origin']['z']}), rotation "
+            f"{info['rotation']}, passed as '{info['prop']}' relative to y={info['reference_y']}"
+            f" (range {info['min']}..{info['max']}")
+    text += f", {info['unresolved_columns']} unresolved columns as None" if info["unresolved_columns"] else ""
+    water = info.get("water_fraction")
+    text += f", {water:.0%} under water: heights there are the bed below the water" if water else ""
+    text += ")."
+    if not placed:
+        text += (f" Place it at x={info['origin']['x']}, y={info['reference_y']}, z={info['origin']['z']}, rotation "
+                 f"{info['rotation']} so the terrain lines up.")
+    return text
+
+
 async def handle_build_starlark_structure(
     api_client: MinecraftAPIClient, source: str, entry: str = "build",
     props: dict[str, Any] | None = None, root_size: list[int] | None = None,
-    placement: dict[str, Any] | None = None, include_preview: bool = False, **arguments,
+    placement: dict[str, Any] | None = None, include_preview: bool = False,
+    ground: dict[str, Any] | None = None, **arguments,
 ) -> CallToolResult:
     try:
         target = Placement.model_validate(placement) if placement is not None else None
+        ground_spec = GroundSpec.model_validate(ground) if ground is not None else None
     except ValidationError as exc:
         return _failure("invalid_request", str(exc))
     client = _starlark_client()
+    ground_info = None
     try:
+        if ground_spec is not None:
+            grid, ground_info = await _ground_prop(api_client, client, ground_spec, target, source, entry,
+                                                   props or {}, root_size)
+            props = {**(props or {}), ground_spec.prop: grid}
         result = await client.build(source, entry=entry, props=props, root_size=root_size)
+    except GroundError as failure:
+        return failure.result
     except PendingOperation as pending:
         return pending_result(pending)
     except Exception as exc:
@@ -265,6 +378,12 @@ async def handle_build_starlark_structure(
     payload = {key: result[key] for key in BUILD_FIELDS if key in result}
     payload.update(ok=True, compilation_ok=True)
     summary = _build_summary(result)
+    if ground_info is not None:
+        payload["ground"] = ground_info
+        summary += "\n" + _ground_text(ground_info, placed=target is not None)
+        if [result["size"][0], result["size"][2]] != ground_info["size"]:
+            summary += (f" Warning: the build is {result['size'][0]}x{result['size'][2]} columns but the ground covers "
+                        f"{ground_info['size'][0]}x{ground_info['size'][1]}.")
     if target is not None:
         placed = await _place(api_client, client, result, target, source=source,
                               request={"entry": entry, "props": props or {}, "root_size": root_size})
@@ -441,6 +560,9 @@ async def handle_save_starlark_script(
     ref = f"{result['name']}@{result['version']}"
     lines = [f"Saved {ref}." if result["created"] else f"{ref} already holds this exact source; nothing new saved.",
              f"Size {_size_text(result)}, artifact {result['artifact_id']}."]
+    if result.get("dropped_props"):
+        lines.append(f"Grid props ({', '.join(result['dropped_props'])}) are site-specific, so they were left out: "
+                     "the saved version and its stats are the build without them. Pass a fresh ground when building it.")
     if result["params"]:
         lines.append(f"Entry params: {_params_text(result['params'])}.")
     if result["exports"]:

@@ -44,12 +44,21 @@ def _active_child(info: dict[str, Any]) -> Optional[str]:
     return active[-1] if active else None
 
 
+def _compact_props(props: dict[str, Any]) -> dict[str, Any]:
+    """Props for display, with 2-D grids (e.g. a ground prop) shown as their shape."""
+    def compact(value: Any) -> Any:
+        if isinstance(value, list) and value and all(isinstance(column, list) for column in value):
+            return f"<{len(value)}x{len(value[0]) if value[0] else 0} grid>"
+        return value
+    return {key: compact(value) for key, value in props.items()}
+
+
 def _source_summary(source: dict[str, Any]) -> list[str]:
     kind = source.get("kind")
     lines = []
     if kind == "starlark":
         lines.append(f"Source: Starlark artifact {source.get('artifact_id')}, entry {source.get('entry', 'build')}.")
-        lines.append(f"Props: {json.dumps(source.get('props') or {}, sort_keys=True)}"
+        lines.append(f"Props: {json.dumps(_compact_props(source.get('props') or {}), sort_keys=True)}"
                      + (f"; root_size {source['root_size']}" if source.get("root_size") else "") + ".")
         loads = (source.get("details") or {}).get("library_loads") or []
         if loads:

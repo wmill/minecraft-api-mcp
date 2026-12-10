@@ -41,6 +41,11 @@ class SiteSurveyEndpointTest {
             assertThat(json.path("builds").path("status").asText()).isEqualTo("unavailable");
             assertThat(response.body().getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isLessThan(6000);
             assertThat(json.has("heights")).isFalse();
+            assertThat(json.has("ground_grid")).isFalse();
+            var withGrid = new ObjectMapper().readTree(send(app, "{\"x1\":0,\"z1\":0,\"x2\":2,\"z2\":1,\"include_grid\":true}").body());
+            assertThat(withGrid.path("ground_grid").size()).isEqualTo(3);
+            assertThat(withGrid.path("ground_grid").get(2).size()).isEqualTo(2);
+            assertThat(withGrid.path("ground_grid").get(2).get(1).asInt()).isEqualTo(64);
             for (String body : new String[] {
                 "{}", "[]", "{", "{\"x1\":0.1,\"z1\":0,\"x2\":0,\"z2\":0}",
                 "{\"x1\":2147483648,\"z1\":0,\"x2\":0,\"z2\":0}",
@@ -48,7 +53,8 @@ class SiteSurveyEndpointTest {
                 "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"world\":5}",
                 "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"world\":\"missing\"}",
                 "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"lock_id\":5}",
-                "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"lock_id\":\"\"}"
+                "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"lock_id\":\"\"}",
+                "{\"x1\":0,\"z1\":0,\"x2\":0,\"z2\":0,\"include_grid\":\"yes\"}"
             }) {
                 var invalid = send(app, body);
                 assertThat(invalid.statusCode()).as(body).isEqualTo(400);
