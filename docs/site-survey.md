@@ -115,8 +115,8 @@ width x length footprint inside a search area of up to 65,536 columns (e.g. 256x
 Each plot has its bounds, `walking_y`, ground range, `max_step`, cut/fill, vegetation and water
 fractions, and a `placement`: `{x: min_x, z: min_z, rotation: NONE}`, or for a rotated plot
 `{x: max_x, z: min_z, rotation: CLOCKWISE_90}` (the NBT placement pivot), with `y` the walking Y.
-Those are the arguments for `place_starlark_structure`/`place_schematic` and
-`render_region(proposed=...)`.
+Those are the arguments for `place_starlark_structure`/`place_schematic`,
+`render_region(proposed=...)` and the entries of `place_many`.
 
 The same limitations as the survey apply: logs and leaves are vegetation, not ground; roofs can count
 as ground; unrecorded construction is not detected; nothing is reserved. Sampling a full 256x256 area

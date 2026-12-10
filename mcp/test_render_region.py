@@ -6,7 +6,7 @@ import pytest
 
 from minecraft_mcp.client.minecraft_api import MinecraftAPIClient
 from minecraft_mcp.client.starlark_service import StarlarkServiceClient
-from minecraft_mcp.handlers import render
+from minecraft_mcp.handlers import render, structures
 from minecraft_mcp.handlers.render import handle_render_region
 from minecraft_mcp.tools.area_locks import LOCK_WRITE_TOOLS
 from minecraft_mcp.tools.registry import TOOL_HANDLERS
@@ -32,6 +32,7 @@ def clients(monkeypatch):
     service.upload_render.return_value = {"artifact_id": "rgn_0123456789abcdef", "size": [20, 12, 16], "cached": False}
     service.get_artifact_preview.return_value = (PNG, {"x-artifact-size": "20x12x16"})
     monkeypatch.setattr(render, "_starlark_client", lambda: service)
+    monkeypatch.setattr(structures, "_starlark_client", lambda: service)
     return api, service
 
 
@@ -183,7 +184,7 @@ def proposed_clients(clients, monkeypatch):
     schematics = AsyncMock()
     schematics.get_schematic.return_value = {"image_metadata": {"placement": {"ground_level": 3}}}
     schematics.get_schematic_nbt.return_value = b"schematic-nbt"
-    monkeypatch.setattr(render, "_schematic_client", lambda: schematics)
+    monkeypatch.setattr(structures, "_schematic_client", lambda: schematics)
     return api, service, schematics
 
 
