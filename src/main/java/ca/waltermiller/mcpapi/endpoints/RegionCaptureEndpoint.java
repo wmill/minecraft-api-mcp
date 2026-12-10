@@ -7,11 +7,19 @@ import ca.waltermiller.mcpapi.endpoints.AccessCheckEndpoint.BuildLookup;
 import ca.waltermiller.mcpapi.endpoints.RegionCaptureRequest.RegionException;
 import ca.waltermiller.mcpapi.snapshot.RegionSnapshot;
 import io.javalin.Javalin;
+import ca.waltermiller.mcpapi.snapshot.StructureComposite;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtHelper;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtSizeTracker;
+import net.minecraft.registry.Registries;
+import net.minecraft.util.BlockRotation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -27,15 +35,22 @@ import java.util.function.Function;
 
 /**
  * Read-only capture of a world cuboid as gzipped structure NBT, for rendering placed builds in context.
- * {@code GET /api/world/region/nbt}. Only already-loaded chunks are read; nothing is tracked, locked or recorded.
+ * {@code GET /api/world/region/nbt}. {@code POST /api/world/region/composite} captures the site of a proposed
+ * placement with the uploaded structure overlaid, so a build can be previewed in place before it is placed.
+ * Only already-loaded chunks are read; nothing is tracked, locked, written or recorded.
  */
 public final class RegionCaptureEndpoint {
     public static final String PATH = "/api/world/region/nbt";
+    public static final String COMPOSITE_PATH = "/api/world/region/composite";
+    /** Decompressed size cap for an uploaded structure. */
+    static final long MAX_TEMPLATE_BYTES = 64L * 1024 * 1024;
 
-    /** Reads one world's blocks. Both methods run on the server thread. */
+    /** Reads one world's blocks. Every method runs on the server thread. */
     public interface RegionReader {
         List<Map<String, Integer>> missingChunks(AreaBounds bounds);
         byte[] capture(AreaBounds bounds) throws IOException;
+        /** The capture with {@code template} overlaid as NBT placement at {@code proposal} would write it. */
+        byte[] composite(AreaBounds bounds, NbtCompound template, RegionCaptureRequest.Proposal proposal) throws IOException;
     }
 
     /** A resolved world: its id, build height range and block reader. */
@@ -57,9 +72,19 @@ public final class RegionCaptureEndpoint {
                     }
 
                     @Override public byte[] capture(AreaBounds bounds) throws IOException {
-                        var out = new ByteArrayOutputStream();
-                        NbtIo.writeCompressed(RegionSnapshot.capture(world, bounds), out);
-                        return out.toByteArray();
+                        return compress(RegionSnapshot.capture(world, bounds));
+                    }
+
+                    @Override public byte[] composite(AreaBounds bounds, NbtCompound template,
+                                                      RegionCaptureRequest.Proposal proposal) throws IOException {
+                        // Through the template manager so older structures are data-fixed like a real placement.
+                        NbtCompound current = server.getStructureTemplateManager().createTemplate(template)
+                            .writeNbt(new NbtCompound());
+                        BlockRotation rotation = BlockRotation.valueOf(proposal.rotation());
+                        return compress(StructureComposite.apply(RegionSnapshot.capture(world, bounds), current,
+                            proposal.x() - bounds.min_x(), proposal.y() - bounds.min_y(), proposal.z() - bounds.min_z(),
+                            proposal.rotation(), entry -> NbtHelper.fromBlockState(
+                                NbtHelper.toBlockState(Registries.BLOCK, entry).rotate(rotation))));
                     }
                 });
         }, RegionCaptureRequest.maxVolumeFromEnv());
@@ -88,59 +113,119 @@ public final class RegionCaptureEndpoint {
                     removed = area.removed();
                     requested = request.aroundBuild(area.bounds());
                 }
-                String targetWorld = worldName;
-                AreaBounds target = requested;
-                CompletableFuture<Capture> future = new CompletableFuture<>();
-                executor.execute(() -> {
-                    if (future.isCancelled()) return;
-                    try {
-                        var region = resolve.apply(targetWorld);
-                        var bounds = RegionCaptureRequest.clampY(target, region.bottomY(), region.topYInclusive());
-                        RegionCaptureRequest.checkVolume(bounds, maxVolume);
-                        var missing = region.reader().missingChunks(bounds);
-                        if (!missing.isEmpty()) {
-                            future.completeExceptionally(new MissingChunks(missing));
-                            return;
-                        }
-                        future.complete(new Capture(region.world(), bounds, region.reader().capture(bounds)));
-                    } catch (Throwable e) { future.completeExceptionally(e); }
-                });
-                Capture capture;
-                try {
-                    capture = future.get(30, TimeUnit.SECONDS);
-                } catch (TimeoutException e) {
-                    future.cancel(false);
-                    ctx.status(504).json(Map.of("success", false, "code", "capture_timeout",
-                        "error", "Timed out waiting for the region capture; try a smaller region"));
-                    return;
-                } catch (ExecutionException e) {
-                    if (e.getCause() instanceof MissingChunks missing) {
-                        Map<String, Object> body = new LinkedHashMap<>();
-                        body.put("success", false);
-                        body.put("code", "chunks_not_loaded");
-                        body.put("error", missing.chunks.size() + " chunk(s) in the region are not loaded; "
-                            + "move a player nearby or narrow the region");
-                        body.put("missing_chunks", missing.chunks.size() > 64 ? missing.chunks.subList(0, 64) : missing.chunks);
-                        ctx.status(409).json(body);
-                        return;
-                    }
-                    if (e.getCause() instanceof RegionException region) throw region;
-                    if (e.getCause() instanceof IllegalArgumentException invalid) {
-                        throw new RegionException(400, "invalid_request", invalid.getMessage());
-                    }
-                    throw e;
-                }
-                var b = capture.bounds();
-                ctx.header("X-Region-World", capture.world());
-                ctx.header("X-Region-Origin", b.min_x() + "," + b.min_y() + "," + b.min_z());
-                ctx.header("X-Region-Size", (b.max_x() - b.min_x() + 1) + "," + (b.max_y() - b.min_y() + 1)
-                    + "," + (b.max_z() - b.min_z() + 1));
-                if (removed != null) ctx.header("X-Build-Removed", removed.toString());
-                ctx.contentType("application/octet-stream").result(capture.nbt());
+                Boolean buildRemoved = removed;
+                respond(ctx, executor, resolve, maxVolume, worldName, requested, RegionReader::capture,
+                    buildRemoved == null ? Map.of() : Map.of("X-Build-Removed", buildRemoved.toString()));
             } catch (RegionException e) {
                 ctx.status(e.status()).json(e.payload());
             }
         });
+        app.post(COMPOSITE_PATH, ctx -> {
+            try {
+                var file = ctx.uploadedFile("nbt_file");
+                if (file == null) throw new RegionException(400, "invalid_request", "Upload the structure as nbt_file");
+                NbtCompound template;
+                try (var content = file.content()) { template = readTemplate(content.readAllBytes()); }
+                Map<String, String> form = new HashMap<>();
+                ctx.formParamMap().forEach((name, values) -> {
+                    if (!values.isEmpty()) form.put(name, values.get(0));
+                });
+                var proposal = RegionCaptureRequest.proposal(form, templateSize(template));
+                var b = proposal.structure();
+                respond(ctx, executor, resolve, maxVolume, proposal.world(), proposal.region(),
+                    (reader, bounds) -> reader.composite(bounds, template, proposal),
+                    Map.of("X-Proposed-Bounds", b.min_x() + "," + b.min_y() + "," + b.min_z() + ","
+                        + b.max_x() + "," + b.max_y() + "," + b.max_z()));
+            } catch (RegionException e) {
+                ctx.status(e.status()).json(e.payload());
+            }
+        });
+    }
+
+    @FunctionalInterface
+    private interface Read {
+        byte[] read(RegionReader reader, AreaBounds bounds) throws IOException;
+    }
+
+    /** Captures {@code target} (clamped to the world's height) on the server thread and sends it as NBT. */
+    private static void respond(io.javalin.http.Context ctx, Executor executor, Function<String, WorldRegion> resolve,
+                                long maxVolume, String targetWorld, AreaBounds target, Read read,
+                                Map<String, String> headers) throws Exception {
+        CompletableFuture<Capture> future = new CompletableFuture<>();
+        executor.execute(() -> {
+            if (future.isCancelled()) return;
+            try {
+                var region = resolve.apply(targetWorld);
+                var bounds = RegionCaptureRequest.clampY(target, region.bottomY(), region.topYInclusive());
+                RegionCaptureRequest.checkVolume(bounds, maxVolume);
+                var missing = region.reader().missingChunks(bounds);
+                if (!missing.isEmpty()) {
+                    future.completeExceptionally(new MissingChunks(missing));
+                    return;
+                }
+                future.complete(new Capture(region.world(), bounds, read.read(region.reader(), bounds)));
+            } catch (Throwable e) { future.completeExceptionally(e); }
+        });
+        Capture capture;
+        try {
+            capture = future.get(30, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            future.cancel(false);
+            ctx.status(504).json(Map.of("success", false, "code", "capture_timeout",
+                "error", "Timed out waiting for the region capture; try a smaller region"));
+            return;
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof MissingChunks missing) {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("success", false);
+                body.put("code", "chunks_not_loaded");
+                body.put("error", missing.chunks.size() + " chunk(s) in the region are not loaded; "
+                    + "move a player nearby or narrow the region");
+                body.put("missing_chunks", missing.chunks.size() > 64 ? missing.chunks.subList(0, 64) : missing.chunks);
+                ctx.status(409).json(body);
+                return;
+            }
+            if (e.getCause() instanceof RegionException region) throw region;
+            if (e.getCause() instanceof IllegalArgumentException invalid) {
+                throw new RegionException(400, "invalid_request", invalid.getMessage());
+            }
+            throw e;
+        }
+        var b = capture.bounds();
+        ctx.header("X-Region-World", capture.world());
+        ctx.header("X-Region-Origin", b.min_x() + "," + b.min_y() + "," + b.min_z());
+        ctx.header("X-Region-Size", (b.max_x() - b.min_x() + 1) + "," + (b.max_y() - b.min_y() + 1)
+            + "," + (b.max_z() - b.min_z() + 1));
+        headers.forEach(ctx::header);
+        ctx.contentType("application/octet-stream").result(capture.nbt());
+    }
+
+    /** Gzipped or plain structure NBT, under a decompressed size cap. */
+    static NbtCompound readTemplate(byte[] data) {
+        try {
+            var input = new ByteArrayInputStream(data);
+            var tracker = NbtSizeTracker.of(MAX_TEMPLATE_BYTES);
+            return data.length >= 2 && data[0] == (byte) 0x1F && data[1] == (byte) 0x8B
+                ? NbtIo.readCompressed(input, tracker)
+                : NbtIo.readCompound(new DataInputStream(input), tracker);
+        } catch (IOException | RuntimeException e) {
+            throw new RegionException(400, "invalid_structure", "nbt_file is not readable structure NBT: " + e.getMessage());
+        }
+    }
+
+    static int[] templateSize(NbtCompound template) {
+        var size = template.getListOrEmpty("size");
+        int[] out = {size.getInt(0, 0), size.getInt(1, 0), size.getInt(2, 0)};
+        if (size.size() != 3 || out[0] <= 0 || out[1] <= 0 || out[2] <= 0) {
+            throw new RegionException(400, "invalid_structure", "nbt_file has no positive size");
+        }
+        return out;
+    }
+
+    private static byte[] compress(NbtCompound nbt) throws IOException {
+        var out = new ByteArrayOutputStream();
+        NbtIo.writeCompressed(nbt, out);
+        return out.toByteArray();
     }
 
     public void setBuildLookup(BuildLookup lookup) { builds = lookup; }

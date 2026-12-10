@@ -617,6 +617,68 @@ paths:
               schema:
                 $ref: "#/components/schemas/RegionCaptureError"
 
+  /api/world/region/composite:
+    post:
+      tags: [blocks]
+      summary: Capture a proposed placement's site with the structure overlaid (nothing is placed)
+      operationId: compositeRegion
+      description: >-
+        Read-only preview of an NBT placement before it is made; not tracked, locked or recorded.
+        The region is the structure's placement bounds (same pivot and rotation as
+        POST /api/world/structure/place, x/y/z being the structure origin after any offset) widened by
+        margin, below and above, clamped and capped like GET /api/world/region/nbt, from loaded chunks
+        only. The uploaded structure is data-fixed and overlaid as placement would write it: its first
+        palette, block states rotated, air replacing what is there, structure voids skipped. Entities
+        are not included. MCP render_region(proposed=...) renders the result.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [nbt_file, x, y, z]
+              properties:
+                nbt_file: {type: string, format: binary, description: Structure NBT, gzipped or plain}
+                x: {type: integer}
+                y: {type: integer}
+                z: {type: integer}
+                rotation: {type: string, enum: [NONE, CLOCKWISE_90, CLOCKWISE_180, COUNTERCLOCKWISE_90], default: NONE}
+                world: {type: string, default: "minecraft:overworld"}
+                margin: {type: integer, minimum: 0, maximum: 32, default: 6}
+                below: {type: integer, minimum: 0, maximum: 32, default: 3}
+                above: {type: integer, minimum: 0, maximum: 32, default: 4}
+      responses:
+        "200":
+          description: Gzipped vanilla structure NBT of the site with the structure overlaid
+          headers:
+            X-Region-World: {schema: {type: string}, description: Resolved world id}
+            X-Region-Origin: {schema: {type: string, example: "100,60,-20"}, description: Minimum corner (structure local 0,0,0)}
+            X-Region-Size: {schema: {type: string, example: "20,12,16"}, description: Size in blocks (x,y,z)}
+            X-Proposed-Bounds: {schema: {type: string, example: "106,63,-14,113,70,-7"}, description: "World bounds the structure would occupy: min_x,min_y,min_z,max_x,max_y,max_z"}
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "400":
+          description: >-
+            Missing or invalid fields, rotation or world (invalid_request), unreadable structure or
+            non-positive size (invalid_structure), region too large or outside the height range
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegionCaptureError"
+        "409":
+          description: Chunks in the region are not loaded (code chunks_not_loaded, at most 64 listed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegionCaptureError"
+        "504":
+          description: Timed out waiting for the server thread (code capture_timeout)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegionCaptureError"
+
   /api/world/access/check:
     post:
       tags: [blocks]

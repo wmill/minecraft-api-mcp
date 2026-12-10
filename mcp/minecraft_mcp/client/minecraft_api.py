@@ -379,6 +379,18 @@ class MinecraftAPIClient:
                                       ("x-region-origin", "x-region-size", "x-region-world", "x-build-removed")
                                       if key in response.headers}
 
+    async def composite_region(self, nbt_bytes: bytes, filename: str, form: dict) -> tuple[bytes, dict[str, str]]:
+        """Gzipped structure NBT of a proposed placement's site with the structure overlaid (nothing is placed),
+        plus the X-Region-* and X-Proposed-Bounds headers."""
+        data = {key: str(value) for key, value in form.items() if value is not None}
+        async with self._http_client(timeout=40.0) as client:
+            response = await client.post(f"{self.base_url}/api/world/region/composite", data=data,
+                                         files={"nbt_file": (filename, nbt_bytes, "application/octet-stream")})
+            response.raise_for_status()
+            return response.content, {key: response.headers[key] for key in
+                                      ("x-region-origin", "x-region-size", "x-region-world", "x-proposed-bounds")
+                                      if key in response.headers}
+
     async def check_access(self, payload: dict) -> dict:
         async with self._http_client(timeout=40.0) as client:
             response = await client.post(f"{self.base_url}/api/world/access/check", json=payload)

@@ -64,9 +64,39 @@ public record RegionCaptureRequest(String world, AreaBounds cuboid, UUID buildId
 
     /** The capture region around a build's recorded bounds. */
     public AreaBounds aroundBuild(Box build) {
-        return new AreaBounds(clampInt((long) build.minX() - margin), clampInt((long) build.minY() - below),
-            clampInt((long) build.minZ() - margin), clampInt((long) build.maxX() + margin),
-            clampInt((long) build.maxY() + above), clampInt((long) build.maxZ() + margin));
+        return around(new AreaBounds(build.minX(), build.minY(), build.minZ(), build.maxX(), build.maxY(), build.maxZ()));
+    }
+
+    /** {@code bounds} widened by margin sideways, below and above. */
+    public AreaBounds around(AreaBounds bounds) {
+        return new AreaBounds(clampInt((long) bounds.min_x() - margin), clampInt((long) bounds.min_y() - below),
+            clampInt((long) bounds.min_z() - margin), clampInt((long) bounds.max_x() + margin),
+            clampInt((long) bounds.max_y() + above), clampInt((long) bounds.max_z() + margin));
+    }
+
+    /**
+     * Form fields of {@code POST /api/world/region/composite}: a structure of {@code size} to be placed at
+     * {@code x,y,z} with {@code rotation} (same pivot as NBT placement), previewed in a region widened by
+     * margin/below/above around it.
+     */
+    public record Proposal(String world, int x, int y, int z, String rotation, AreaBounds structure, AreaBounds region) {}
+
+    public static Proposal proposal(Map<String, String> form, int[] size) {
+        for (String name : new String[] {"x", "y", "z"}) {
+            if (blankToNull(form.get(name)) == null) throw invalid(name + " is required");
+        }
+        int x = integer(form, "x"), y = integer(form, "y"), z = integer(form, "z");
+        String rotation = blankToNull(form.get("rotation")) == null ? "NONE" : form.get("rotation").trim().toUpperCase();
+        AreaBounds structure;
+        try { structure = PlacementBounds.structure(x, y, z, size[0], size[1], size[2], rotation); }
+        catch (IllegalArgumentException | ArithmeticException e) {
+            throw invalid(e.getMessage().contains("rotation")
+                ? "rotation must be NONE, CLOCKWISE_90, CLOCKWISE_180 or COUNTERCLOCKWISE_90"
+                : "Invalid structure: " + e.getMessage());
+        }
+        var padding = new RegionCaptureRequest(null, null, null, padding(form, "margin", DEFAULT_MARGIN),
+            padding(form, "below", DEFAULT_BELOW), padding(form, "above", DEFAULT_ABOVE));
+        return new Proposal(blankToNull(form.get("world")), x, y, z, rotation, structure, padding.around(structure));
     }
 
     /** Cuts the region to the world's build height; fails when nothing is left. */
