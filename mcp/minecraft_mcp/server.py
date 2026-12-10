@@ -33,6 +33,7 @@ from .tools.schemas import TOOL_SCHEMAS
 from .tools.area_locks import LOCK_WRITE_TOOLS
 from .tools.registry import get_handler
 from .utils.helpers import safe_url, coordinate_info_blurb
+from .utils.formatting import with_text_summary
 from .spy import Spy, make_spy
 
 class MinecraftMCPServer:
@@ -106,7 +107,7 @@ class MinecraftMCPServer:
                     lock_id = arguments.pop("lock_id", None)
                     if lock_id is not None:
                         client = self.api_client.with_area_lock(lock_id)
-                result = await handler(client, **arguments)
+                result = with_text_summary(await handler(client, **arguments))
 
                 # Preserve structured output and error flags as well as text/images.
                 self.spy.end(spy_call, name, result, time.monotonic() - started)

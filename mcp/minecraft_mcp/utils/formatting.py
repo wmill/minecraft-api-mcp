@@ -309,3 +309,28 @@ def format_success_with_count(operation: str, count: int, item_type: str,
     return CallToolResult(
         content=[TextContent(type="text", text=text)]
     )
+
+
+TEXT_KEY = "text"
+
+
+def with_text_summary(result: CallToolResult) -> CallToolResult:
+    """Copy a result's text summary into its structured content as ``text``.
+
+    Some clients (Claude Code among them) show the model only ``structuredContent`` when a tool returns it,
+    so the summary, hints and warnings written for the model in ``content`` would never be seen. The summary
+    goes first so it is read before the data. Text that is itself JSON is a dump of the structured content and
+    is not repeated; an existing ``text`` key is left alone.
+    """
+    structured = result.structuredContent
+    if not isinstance(structured, dict) or TEXT_KEY in structured:
+        return result
+    text = "\n".join(item.text for item in result.content if isinstance(item, TextContent)).strip()
+    if not text:
+        return result
+    try:
+        json.loads(text)
+        return result
+    except ValueError:
+        pass
+    return result.model_copy(update={"structuredContent": {TEXT_KEY: text, **structured}})
