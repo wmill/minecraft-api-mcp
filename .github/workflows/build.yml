@@ -19,6 +19,10 @@ jobs:
         with:
           java-version: '21'
           distribution: 'microsoft'
+      # Caches the Gradle distribution and dependencies so runs don't re-download everything from
+      # Maven Central (which rate-limits with 429s). The cache is written from main and read elsewhere.
+      - name: setup gradle
+        uses: gradle/actions/setup-gradle@v6
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
       - name: build
