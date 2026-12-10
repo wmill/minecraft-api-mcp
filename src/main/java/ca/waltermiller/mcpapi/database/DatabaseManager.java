@@ -46,13 +46,10 @@ public class DatabaseManager {
             databaseConfig.testConnection();
             LOGGER.info("Database connection established successfully");
             
-            // Initialize schema if needed
-            if (!databaseSchema.isSchemaInitialized()) {
-                LOGGER.info("Database schema not found, initializing...");
-                databaseSchema.initializeSchema();
-            } else {
-                LOGGER.info("Database schema already exists");
-            }
+            // Always run: creation is idempotent, and it also carries the migrations (added columns, legacy
+            // rail cleanup) that an existing schema still needs.
+            if (!databaseSchema.isSchemaInitialized()) LOGGER.info("Database schema not found, initializing...");
+            databaseSchema.initializeSchema();
             
             initialized = true;
             LOGGER.info("Database manager initialized successfully");

@@ -426,7 +426,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 5. **Async Operations**: Use `CompletableFuture` for non-blocking build task execution; endpoints wait on futures via `APIEndpoint.respond()` with an explicit timeout
 6. **Error Handling**: Validation/bad-input errors return 400, server-side failures 500, as JSON `{"error": ...}` objects; `BuildTaskEndpoint.handle()` maps `IllegalArgumentException`→400, `IllegalStateException`→409, `SQLException`→500
 7. **World Resolution**: Never inline `RegistryKey.of(RegistryKeys.WORLD, ...)` — use `WorldResolver.resolveWorldKey()`
-8. **MCP Tool Design**: Each tool handler returns `CallToolResult` with formatted text content
+8. **MCP Tool Design**: Each tool handler returns `CallToolResult` with formatted text content. Some clients (Claude Code) show the model only `structuredContent` when a result has it, so dispatch (`server.call_tool`) copies the text summary into it as a leading `text` key (`formatting.with_text_summary`; skipped when the text is a JSON dump). Put hints and warnings in the text, and don't use a top-level `text` key in structured payloads
 9. **Optional Services**: Schematic service, Elasticsearch, and the Starlark build service must fail gracefully from MCP and must not affect Minecraft startup
 10. **Area Locks**: New write paths must compute conservative bounds (`PlacementBounds`) and go through `AreaLockService` (e.g. `GuardedPlacement`) on the server thread; new MCP write tools must be added to `LOCK_WRITE_TOOLS`
 11. **Starlark Build Loop**: `build_starlark_structure` failures return HTTP 200 with structured diagnostics (not exceptions) so the MCP user can edit and resubmit; untrusted script execution stays in the service's sandboxed subprocess
@@ -516,6 +516,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - `test_smooth_terrain.py` - `smooth_terrain` registration, dry-run images/summary, apply summary, errors
 - `test_spy.py` - Spy argument sanitizing, spool events/images/pruning, dispatch unaffected by spy failures, viewer routes
 - `test_operations.py` - Idempotency keys, 202 polling, pending results, `get_operation`, delayed lock-token recovery
+- `test_text_summary.py` - text summary copied into `structuredContent` (order, JSON dumps skipped, no mutation)
 
 **Schematic Service Tests** (`schematic-service/`):
 - `test_app.py` - FastAPI routes via `create_app`

@@ -16,6 +16,7 @@ from sse_starlette.sse import AppStatus
 
 from minecraft_mcp import server as server_module
 from minecraft_mcp.server import MinecraftMCPServer
+from minecraft_mcp.utils.formatting import with_text_summary
 
 
 @pytest.mark.parametrize("error", [False, True])
@@ -29,7 +30,8 @@ async def test_dispatch_preserves_complete_result(monkeypatch, error):
     with anyio.fail_after(10):
         async with create_connected_server_and_client_session(server.server) as client:
             result = await client.call_tool("build_starlark_structure", {"source": "source"})
-            assert result == expected
+            assert result == with_text_summary(expected)
+            assert result.structuredContent["text"] == "result"
 
 
 def rpc_response(response):
@@ -66,7 +68,7 @@ def test_streamable_http_initialization_and_tool_result(monkeypatch, stateless):
         })
         result = rpc_response(response)["result"]
         assert result["isError"] is True
-        assert result["structuredContent"] == expected.structuredContent
+        assert result["structuredContent"] == {"text": "repair this", **expected.structuredContent}
         assert result["content"][0]["text"] == "repair this"
 
 

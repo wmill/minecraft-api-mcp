@@ -36,7 +36,8 @@ public final class SurveyOccupancy {
                     t.getCoordinates().getMaxX(), t.getCoordinates().getMaxZ()))
                 .toList();
             return new Footprints("available", present.size(), boxes);
-        } catch (java.sql.SQLException e) {
+        } catch (java.sql.SQLException | RuntimeException e) {
+            // e.g. a task row whose type no longer exists; report builds as unknown rather than fail the search
             return new Footprints("unavailable", 0, List.of());
         }
     }

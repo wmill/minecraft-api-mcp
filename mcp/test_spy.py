@@ -15,6 +15,7 @@ from minecraft_mcp import spy as spy_module
 from minecraft_mcp.server import MinecraftMCPServer
 from minecraft_mcp.spy import REDACTED, Spy, SpoolSpy, make_spy, sanitize_args
 from minecraft_mcp.spy_viewer.app import create_app
+from minecraft_mcp.utils.formatting import with_text_summary
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
 
@@ -98,7 +99,7 @@ async def test_dispatch_records_call_without_changing_result(tmp_path, monkeypat
     expected = image_result("built")
     monkeypatch.setattr(server_module, "get_handler", lambda name: AsyncMock(return_value=expected))
     server = MinecraftMCPServer("http://unused", spy=SpoolSpy(tmp_path))
-    assert await call(server, "build_starlark_structure", {"source": "def build(ctx): pass"}) == expected
+    assert await call(server, "build_starlark_structure", {"source": "def build(ctx): pass"}) == with_text_summary(expected)
     names = files(tmp_path)
     assert len([n for n in names if n.endswith("-start.json")]) == 1
     assert len([n for n in names if n.endswith("-end.json")]) == 1
@@ -124,7 +125,7 @@ async def test_failing_spy_never_changes_result(tmp_path, monkeypatch):
 
     monkeypatch.setattr(spy, "_write_bytes", broken)
     server = MinecraftMCPServer("http://unused", spy=spy)
-    assert await call(server, "get_players", {}) == expected
+    assert await call(server, "get_players", {}) == with_text_summary(expected)
 
 
 async def test_no_spy_dir_writes_nothing(tmp_path, monkeypatch):
