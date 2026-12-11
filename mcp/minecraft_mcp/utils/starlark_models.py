@@ -101,6 +101,8 @@ class StarlarkResult(BaseModel):
     ground: dict[str, Any] | None = None
     # build_starlark_structure(library=...) / revise_build(library=...): the saved script built, as name@N.
     library: str | None = None
+    # Blocks Minecraft would drop on placement: count, by_block and the first issues (local coordinates).
+    support: dict[str, Any] | None = None
     error_kind: str | None = None
     lock_error: dict[str, Any] | None = None
     message: str | None = None
