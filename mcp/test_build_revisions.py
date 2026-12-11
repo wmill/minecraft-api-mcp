@@ -391,3 +391,47 @@ async def test_revise_library_rejections(clients):
     result = await revisions.handle_revise_build(api, "b1", library="mage_tower", source="x")
     assert result.isError and "not both" in result.content[0].text
     service.build.assert_not_called()
+
+
+async def test_revise_corner_anchor_keeps_the_north_west_corner_when_rotating(clients):
+    from test_placement_anchor import structure_nbt
+    api, service = clients
+    service.get_artifact_nbt.return_value = structure_nbt((9, 12, 9))
+    # The recorded build (origin 100,-40, 9x9, CLOCKWISE_90) covers x 92..100, z -40..-32.
+    result = await revisions.handle_revise_build(api, "b1", rotation="NONE", anchor="corner")
+    assert not result.isError
+    args, kwargs = api.place_nbt_structure_bytes.await_args
+    assert args[2:7] == (92, 69, -40, "minecraft:overworld", "NONE")
+    # The resolved origin is what is recorded, so a later revision starts from it.
+    assert kwargs["provenance"]["target"] == {"x": 92, "y": 70, "z": -40}
+    assert "north-west corner 92, -40" in result.content[-1].text
+
+
+async def test_revise_corner_anchor_with_explicit_corner_and_rotation(clients):
+    from test_placement_anchor import structure_nbt
+    api, service = clients
+    service.get_artifact_nbt.return_value = structure_nbt((9, 12, 5))
+    await revisions.handle_revise_build(api, "b1", rotation="CLOCKWISE_180", anchor="corner", x=200, z=10)
+    args = api.place_nbt_structure_bytes.await_args.args
+    # CLOCKWISE_180 extends west and north of the origin: corner + size - 1.
+    assert (args[2], args[4]) == (208, 14)
+
+
+async def test_revise_corner_anchor_alone_is_nothing_to_change(clients):
+    api, _ = clients
+    result = await revisions.handle_revise_build(api, "b1", anchor="corner")
+    assert result.isError and "Nothing to change" in result.content[0].text
+    result = await revisions.handle_revise_build(api, "b1", anchor="middle", x=1)
+    assert result.isError and "anchor must be one of" in result.content[0].text
+
+
+async def test_revise_schematic_passes_the_anchor(clients, monkeypatch):
+    api, _ = clients
+    api.get_build_source.return_value = source_info(source={
+        "kind": "schematic", "schematic_id": "7", "y_offset": -1, "target": {"x": 100, "y": 70, "z": -40},
+        "details": {"apply_ground_offset": True, "include_entities": True}})
+    place = AsyncMock(return_value="placed")
+    monkeypatch.setattr(revisions.schematics, "place_schematic", place)
+    assert await revisions.handle_revise_build(api, "b1", rotation="NONE", anchor="corner") == "placed"
+    args, kwargs = place.await_args
+    assert (args[2], args[4], args[6]) == (92, -40, "NONE") and kwargs["anchor"] == "corner"

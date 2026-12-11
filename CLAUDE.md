@@ -281,7 +281,7 @@ DB_PASSWORD=your_password
   - `effects.py` - One-shot area effects (`rain_fire`)
   - `area_locks.py` - `acquire_area_lock`, `update_area_lock`, `release_area_lock`, `list_area_locks`
   - `operations.py` - `get_operation` (poll an edit that came back `pending`)
-  - `revisions.py` - `get_build_source`, `verify_build`, `revise_build` (recompile the recorded Starlark script with changes, or swap the schematic, and replace in place)
+  - `revisions.py` - `get_build_source`, `verify_build`, `revise_build` (recompile the recorded Starlark script with changes, or swap the schematic, and replace in place; `anchor="corner"` makes x/z the revised footprint's north-west corner, defaulting to the current one, so a rotation or resize keeps that corner)
   - `survey.py` - `survey_site`, `find_plot`
   - `access.py` - `check_access` (text summary of targets, floors and unreached indoor areas)
   - `render.py` - `render_region` (capture a world region or build in context from the mod, upload it to the starlark service's `/renders`, return the preview image; cuts in world coordinates; `proposed` previews an artifact/schematic placement on its site via the mod's composite route before placing)
@@ -510,7 +510,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - `test_starlark_tools.py` - Starlark MCP tool registration/config tests, `get_starlark_preview` and build thumbnails, building from a library script, deprecation, support warnings, build names
 - `test_starlark_transport.py` - Structured Starlark results through MCP dispatch and real transport framing
 - `test_undo_dry_run.py` - `undo_build`/`redo_build` and `dry_run` placement tools
-- `test_build_revisions.py` - provenance sent with placements, `get_build_source`, `verify_build`, `revise_build` (Starlark, library script and schematic)
+- `test_build_revisions.py` - provenance sent with placements, `get_build_source`, `verify_build`, `revise_build` (Starlark, library script and schematic, corner anchor)
 - `test_area_locks.py` - Lock tools, `lock_id` forwarding (incl. multipart), concurrent calls
 - `test_survey_site.py` - `survey_site` handler, own-reservation `lock_id`
 - `test_find_plot.py` - `find_plot` registration, plot/search summary text, errors, client payload
