@@ -195,3 +195,31 @@ def test_save_without_grid_default_fails_with_a_hint(config):
 def test_strip_grid_props():
     assert library.strip_grid_props({"g": [[1], [2]], "row": [1, 2], "empty": [], "n": 3}) == ({"row": [1, 2], "empty": [], "n": 3}, ["g"])
     assert library.strip_grid_props(None) == ({}, [])
+
+
+def test_deprecate_hides_from_search_and_can_be_undone(config):
+    client = TestClient(create_app(config))
+    save(client)
+    save(client, name="pillar_two", title="Better pillar", description="A stone brick column, improved")
+    assert client.post("/library/pillar/deprecate", json={}).status_code == 400
+    assert client.post("/library/pillar/deprecate", json={"reason": "x", "replaced_by": "pillar"}).status_code == 400
+    assert client.post("/library/pillar/deprecate", json={"reason": "x", "replaced_by": "pillar_two@9"}).status_code == 404
+    assert client.post("/library/nope/deprecate", json={"reason": "x"}).status_code == 404
+
+    result = client.post("/library/pillar/deprecate",
+                         json={"reason": "use the improved one", "replaced_by": "pillar_two@1"}).json()
+    assert result["deprecated"]["replaced_by"] == "pillar_two@1"
+    names = [entry["name"] for entry in client.get("/library/search", params={"q": "pillar"}).json()["results"]]
+    assert names == ["pillar_two"]
+    hidden = client.get("/library/search", params={"q": "pillar", "include_deprecated": "true"}).json()["results"]
+    assert {entry["name"]: entry.get("deprecated", {}).get("reason") for entry in hidden} == {
+        "pillar": "use the improved one", "pillar_two": None}
+    assert client.get("/library/pillar").json()["deprecated"]["reason"] == "use the improved one"
+    # Versions stay loadable and readable.
+    assert client.get("/library/pillar/source").status_code == 200
+    # A version of the same entry is a valid replacement.
+    assert client.post("/library/pillar/deprecate", json={"reason": "v1 only", "replaced_by": "pillar@1"}).status_code == 200
+
+    undone = client.post("/library/pillar/deprecate", json={"undo": True}).json()
+    assert undone["deprecated"] is None
+    assert "deprecated" not in client.get("/library/pillar").json()

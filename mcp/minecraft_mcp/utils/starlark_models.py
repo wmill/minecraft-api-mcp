@@ -99,6 +99,8 @@ class StarlarkResult(BaseModel):
     placement: PlacementResult | None = None
     # build_starlark_structure(ground=...): where the terrain grid came from, never the grid itself.
     ground: dict[str, Any] | None = None
+    # build_starlark_structure(library=...) / revise_build(library=...): the saved script built, as name@N.
+    library: str | None = None
     error_kind: str | None = None
     lock_error: dict[str, Any] | None = None
     message: str | None = None

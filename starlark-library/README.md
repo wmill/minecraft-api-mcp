@@ -8,6 +8,11 @@ Scripts load saved components by pinned path, e.g.
 published `v<N>.star`: other scripts and cached artifacts depend on its exact contents.
 Save a new version instead. This directory is meant to be committed.
 
+To build a saved script as is, pass its name instead of source:
+`build_starlark_structure(library="cheese_row", props={...})`. To retire an entry,
+`deprecate_starlark_script` marks it in `meta.json` (hidden from search, warned on build);
+its versions stay loadable.
+
 ## Reusable magical district components
 
 These versions have been compiled as nested components in all four rotations.

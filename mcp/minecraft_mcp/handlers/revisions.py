@@ -44,6 +44,13 @@ def _active_child(info: dict[str, Any]) -> Optional[str]:
     return active[-1] if active else None
 
 
+_UNSET = object()
+
+
+def _is_grid(value: Any) -> bool:
+    return isinstance(value, list) and bool(value) and all(isinstance(column, list) for column in value)
+
+
 def _compact_props(props: dict[str, Any]) -> dict[str, Any]:
     """Props for display, with 2-D grids (e.g. a ground prop) shown as their shape."""
     def compact(value: Any) -> Any:
@@ -60,6 +67,9 @@ def _source_summary(source: dict[str, Any]) -> list[str]:
         lines.append(f"Source: Starlark artifact {source.get('artifact_id')}, entry {source.get('entry', 'build')}.")
         lines.append(f"Props: {json.dumps(_compact_props(source.get('props') or {}), sort_keys=True)}"
                      + (f"; root_size {source['root_size']}" if source.get("root_size") else "") + ".")
+        if (source.get("details") or {}).get("library"):
+            lines.append(f"Built from library script {source['details']['library']}; revise_build(library=...) "
+                         "can move it to another version or script.")
         loads = (source.get("details") or {}).get("library_loads") or []
         if loads:
             lines.append("Loads library scripts: " + ", ".join(loads) + ".")
@@ -179,7 +189,7 @@ async def handle_revise_build(
     props: Optional[dict[str, Any]] = None, entry: Optional[str] = None, root_size: Optional[list[int]] = None,
     schematic_id: Optional[str] = None, rotation: Optional[str] = None, x: Optional[int] = None,
     y: Optional[int] = None, z: Optional[int] = None, dry_run: bool = False, force: bool = False,
-    include_preview: bool = False, **arguments,
+    include_preview: bool = False, library: Optional[str] = None, **arguments,
 ) -> CallToolResult:
     """Recompile/re-fetch a placement with changes and swap it in place in one locked step."""
     try:
@@ -204,7 +214,8 @@ async def handle_revise_build(
     moved = new_target != target or new_rotation != placement.get("rotation")
 
     if recorded["kind"] == "schematic":
-        if source is not None or props is not None or entry is not None or root_size is not None:
+        if (source is not None or props is not None or entry is not None or root_size is not None
+                or library is not None):
             return _error("This build is a schematic placement; only schematic_id, rotation and x/y/z can change.")
         new_id = str(schematic_id) if schematic_id is not None else recorded.get("schematic_id")
         if new_id == recorded.get("schematic_id") and not moved:
@@ -215,26 +226,58 @@ async def handle_revise_build(
             replaces_build_id=build_id, force=force)
 
     if schematic_id is not None:
-        return _error("This build is a Starlark placement; pass source/props/entry/root_size, not schematic_id.")
+        return _error("This build is a Starlark placement; pass source/library/props/entry/root_size, not schematic_id.")
+    if source is not None and library is not None:
+        return _error("Pass either source (a full script) or library (a saved script name), not both.")
     old_source = recorded.get("source")
-    new_source = source if source is not None else old_source
-    if new_source is None:
-        return _error(f"Build {build_id} recorded artifact {recorded.get('artifact_id')} but not its script; "
-                      "pass the full source to revise it.")
-    new_entry = entry or recorded.get("entry") or "build"
-    new_props = {**(recorded.get("props") or {}), **(props or {})}
-    new_root_size = root_size if root_size is not None else recorded.get("root_size")
-    if (new_source == old_source and new_entry == (recorded.get("entry") or "build") and new_props == (recorded.get("props") or {})
+    old_props = recorded.get("props") or {}
+    old_library = details.get("library")
+    client = starlark._starlark_client()
+    # A recompile of the recorded script keeps its library origin; a new source replaces it.
+    new_library = old_library if source is None else None
+    notes: list[str] = []
+    if library is not None:
+        try:
+            saved = await starlark.resolve_library(client, library)
+        except starlark.LibraryFailure as failure:
+            return failure.result
+        except PendingOperation as pending:
+            return pending_result(pending)
+        except Exception as exc:
+            return starlark._service_error(exc, compilation_ok=False)
+        record, new_library, notes = saved["record"], saved["ref"], saved["notes"]
+        new_source = saved["source"]
+        accepted = {param["name"] for param in record.get("params") or []}
+        old_name, _, old_version = (old_library or "").partition("@")
+        old_saved = None
+        if old_name == new_library.split("@")[0]:
+            old_saved = next((v.get("props") or {} for v in saved["meta"]["versions"]
+                              if str(v["version"]) == old_version), None)
+        # Keep the site's terrain grid, and for another version of the same script the props that were changed
+        # from that version's saved ones, wherever the new version still takes them.
+        carried = {key: value for key, value in old_props.items() if key in accepted and (
+            _is_grid(value) or (old_saved is not None and old_saved.get(key, _UNSET) != value))}
+        new_entry = entry or record.get("entry") or "build"
+        new_props = {**(record.get("props") or {}), **carried, **(props or {})}
+        new_root_size = root_size if root_size is not None else record.get("root_size")
+    else:
+        new_source = source if source is not None else old_source
+        if new_source is None:
+            return _error(f"Build {build_id} recorded artifact {recorded.get('artifact_id')} but not its script; "
+                          "pass the full source or a library script to revise it.")
+        new_entry = entry or recorded.get("entry") or "build"
+        new_props = {**old_props, **(props or {})}
+        new_root_size = root_size if root_size is not None else recorded.get("root_size")
+    if (new_source == old_source and new_entry == (recorded.get("entry") or "build") and new_props == old_props
             and new_root_size == recorded.get("root_size") and not moved):
-        return _error("Nothing to change: pass a new source, props (merged into the recorded ones), entry, root_size, "
-                      "rotation or position.")
+        return _error("Nothing to change: pass a new source or library script, props (merged into the recorded "
+                      "ones), entry, root_size, rotation or position.")
     try:
         target_placement = Placement(x=new_target["x"], y=new_target["y"], z=new_target["z"], world=world,
                                      rotation=new_rotation, apply_y_offset=details.get("apply_y_offset", True),
                                      dry_run=dry_run)
     except ValidationError as exc:
         return _error(str(exc))
-    client = starlark._starlark_client()
     try:
         result = await client.build(new_source, entry=new_entry, props=new_props, root_size=new_root_size)
     except PendingOperation as pending:
@@ -246,17 +289,23 @@ async def handle_revise_build(
         return starlark._response(compact, "The revised script did not compile; the world was not changed.\n"
                                   + diagnostic_text(compact))
     placed = await starlark._place(api_client, client, result, target_placement, source=new_source,
-                                   request={"entry": new_entry, "props": new_props, "root_size": new_root_size},
+                                   request={"entry": new_entry, "props": new_props, "root_size": new_root_size,
+                                            "library": new_library},
                                    replaces_build_id=build_id, force=force)
     if placed.structuredContent is None or placed.structuredContent.get("status") == "pending":
         return placed
     payload = {key: result[key] for key in starlark.BUILD_FIELDS if key in result}
     payload.update(compilation_ok=True, **placed.structuredContent)
-    changed = [name for name, differs in (("source", new_source != old_source), ("props", new_props != (recorded.get("props") or {})),
+    if new_library:
+        payload["library"] = new_library
+    changed = [name for name, differs in (("library script", new_library != old_library),
+                                          ("source", new_source != old_source), ("props", new_props != old_props),
                                           ("entry", new_entry != (recorded.get("entry") or "build")),
                                           ("root_size", new_root_size != recorded.get("root_size")),
                                           ("position/rotation", moved)) if differs]
-    header = (f"Revision of build {build_id} ({', '.join(changed)} changed). " + starlark._build_summary(result))
+    header = " ".join([f"Revision of build {build_id} ({', '.join(changed)} changed)"
+                       + (f", from library script {new_library}." if new_library else "."),
+                       *notes, starlark._build_summary(result)])
     response = starlark._response(payload, header + "\n" + placed.content[0].text)
     if include_preview and payload.get("ok"):
         return await starlark._with_thumbnail(response, client, result["artifact_id"])

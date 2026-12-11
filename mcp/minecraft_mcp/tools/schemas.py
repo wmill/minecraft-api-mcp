@@ -1890,7 +1890,8 @@ TOOL_REVISE_BUILD = Tool(
     name="revise_build",
     description=(
         "Change a placed Starlark or schematic structure in place. Recompiles the recorded script with your changes "
-        "(new source, props merged into the recorded props, entry, root_size) or swaps the schematic, then in one "
+        "(new source or library script, props merged into the recorded props, entry, root_size) or swaps the "
+        "schematic, then in one "
         "locked step clears the old structure back to the terrain saved before it was placed and places the new one "
         "at the same position and rotation (override with x/y/z/rotation). The old build becomes SUPERSEDED and the "
         "revision is a new build; undo_build on the revision brings the old version back. Use get_build_source to see "
@@ -1905,6 +1906,11 @@ TOOL_REVISE_BUILD = Tool(
         "properties": {
             "build_id": {"type": "string", "description": "Build UUID of the COMPLETED placement to revise"},
             "source": {"type": "string", "description": "Starlark: full replacement script. Omit to recompile the recorded script."},
+            "library": {"type": "string", "description": (
+                "Starlark: replace the script with a saved library script, by name (latest) or name@version, instead "
+                "of source. Props start from the ones it was saved with; the recorded ground grid is kept, and for "
+                "another version of the script the build came from, so are your earlier props, where the new version "
+                "accepts them. props given here override both.")},
             "props": {"type": "object", "description": "Starlark: props merged over the recorded props."},
             "entry": {"type": "string", "description": "Starlark: entry function (default: the recorded one)."},
             "root_size": {"type": "array", "items": {"type": "integer"}, "minItems": 3, "maxItems": 3,
@@ -2399,7 +2405,8 @@ TOOL_BUILD_STARLARK_STRUCTURE = Tool(
         "placement, returns an artifact_id for place_starlark_structure. Read get_starlark_docs "
         "once for the short quickstart; look up individual components as needed. For builds that follow the "
         "terrain (paths, stilts, terraces), pass ground to get the site's heights as a prop. Failures return "
-        "compact diagnostics. Never blindly retry an unknown placement outcome."
+        "compact diagnostics. Pass library instead of source to build a saved script (search_starlark_library) "
+        "with your props, without copying its source. Never blindly retry an unknown placement outcome."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False),
     outputSchema=StarlarkResult.model_json_schema(),
@@ -2411,13 +2418,20 @@ TOOL_BUILD_STARLARK_STRUCTURE = Tool(
                 "description": (
                     "Full Starlark script source. Must define an entry function (default 'build') "
                     "returning a component tree. Load the shared component library with "
-                    "load(\"../lib/structural.star\", ...) etc."
+                    "load(\"../lib/structural.star\", ...) etc. Omit when passing library."
+                )
+            },
+            "library": {
+                "type": "string",
+                "description": (
+                    "Build a saved library script instead of source: its name (latest version) or name@version. "
+                    "Entry, props and root_size default to the ones it was saved with; props given here override "
+                    "them (see the entry params in search_starlark_library / get_starlark_script)."
                 )
             },
             "entry": {
                 "type": "string",
-                "description": "Entry function name to call",
-                "default": "build"
+                "description": "Entry function name to call (default 'build', or the library script's saved entry)"
             },
             "props": {
                 "type": "object",
@@ -2442,7 +2456,7 @@ TOOL_BUILD_STARLARK_STRUCTURE = Tool(
                 )
             }
         },
-        "required": ["source"]
+        "required": []
     }
 )
 
@@ -2629,6 +2643,8 @@ TOOL_SEARCH_STARLARK_LIBRARY = Tool(
                 "description": "Maximum [x, y, z] size of the latest version; null for no limit on an axis",
             },
             "limit": {"type": "integer", "default": 10, "minimum": 1, "maximum": 50},
+            "include_deprecated": {"type": "boolean", "default": False,
+                                   "description": "Also list deprecated scripts (marked [DEPRECATED])"},
         },
         "required": []
     }
@@ -2646,6 +2662,28 @@ TOOL_GET_STARLARK_SCRIPT = Tool(
         "properties": {
             "name": {"type": "string", "description": "Library name from search_starlark_library"},
             "version": {"type": "integer", "description": "Version number; defaults to the latest"},
+        },
+        "required": ["name"]
+    }
+)
+
+TOOL_DEPRECATE_STARLARK_SCRIPT = Tool(
+    name="deprecate_starlark_script",
+    description=(
+        "Mark a saved library script as deprecated (superseded, broken, or not worth reusing), with a reason and "
+        "optionally its replacement. Deprecated scripts are hidden from search_starlark_library by default and "
+        "building them shows a warning; nothing is deleted, so scripts that load them and placed builds keep "
+        "working. undo=true clears the mark."
+    ),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True),
+    inputSchema={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "Library name"},
+            "reason": {"type": "string", "description": "Why it should not be used (required unless undo)"},
+            "replaced_by": {"type": "string",
+                            "description": "The script to use instead: another name, or name@version (may be a newer version of this one)"},
+            "undo": {"type": "boolean", "default": False, "description": "Clear the deprecation instead"},
         },
         "required": ["name"]
     }
@@ -2743,6 +2781,7 @@ TOOL_SCHEMAS = [
     TOOL_SAVE_STARLARK_SCRIPT,
     TOOL_SEARCH_STARLARK_LIBRARY,
     TOOL_GET_STARLARK_SCRIPT,
+    TOOL_DEPRECATE_STARLARK_SCRIPT,
     TOOL_GET_STARLARK_PREVIEW,
 ]
 

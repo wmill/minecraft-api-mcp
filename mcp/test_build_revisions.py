@@ -332,3 +332,54 @@ async def test_undoing_a_revision_says_the_previous_version_is_back():
                                    "parent_build_id": "b1", "parent_status": "SUPERSEDED"}
     text = (await builds.handle_redo_build(api, "b2")).content[0].text
     assert "Build b1, which this revision replaced, is SUPERSEDED." in text
+
+
+LIB_META = {"name": "mage_tower", "latest": 4, "versions": [
+    {"version": 3, "entry": "build", "props": {"height": 8}},
+    {"version": 4, "entry": "build", "props": {"height": 10}, "root_size": None,
+     "params": [{"name": "height"}, {"name": "roof"}, {"name": "ground"}]}]}
+GRID = [[0, 1], [1, 2]]
+
+
+@pytest.mark.parametrize("recorded_library, expected", [
+    # Another version of the same script keeps props changed from the old version's saved ones (roof, not the
+    # saved height) where the new version accepts them, plus the ground grid.
+    ("mage_tower@3", {"height": 10, "roof": "slate", "ground": GRID}),
+    # A different script keeps only the ground grid.
+    (None, {"height": 10, "ground": GRID}),
+])
+async def test_revise_to_library_script(clients, recorded_library, expected):
+    api, service = clients
+    info = source_info()
+    info["source"]["props"] = {"height": 8, "roof": "slate", "ground": GRID, "unused": 1}
+    if recorded_library:
+        info["source"]["details"]["library"] = recorded_library
+    api.get_build_source.return_value = info
+    service.get_library_entry.return_value = deepcopy(LIB_META)
+    service.get_library_source.return_value = (4, "V4 SOURCE")
+    result = await revisions.handle_revise_build(api, "b1", library="mage_tower")
+    assert not result.isError, result.content[0].text
+    service.build.assert_awaited_once_with("V4 SOURCE", entry="build", props=expected, root_size=None)
+    provenance = api.place_nbt_structure_bytes.await_args.kwargs["provenance"]
+    assert provenance["details"]["library"] == "mage_tower@4"
+    assert result.structuredContent["library"] == "mage_tower@4"
+    assert "from library script mage_tower@4" in result.content[0].text
+
+
+async def test_revise_keeps_library_origin_when_only_props_change(clients):
+    api, service = clients
+    info = source_info()
+    info["source"]["details"]["library"] = "mage_tower@3"
+    api.get_build_source.return_value = info
+    await revisions.handle_revise_build(api, "b1", props={"height": 12})
+    assert api.place_nbt_structure_bytes.await_args.kwargs["provenance"]["details"]["library"] == "mage_tower@3"
+    api.place_nbt_structure_bytes.reset_mock()
+    await revisions.handle_revise_build(api, "b1", source="def build():\n    return None\n")
+    assert "library" not in api.place_nbt_structure_bytes.await_args.kwargs["provenance"]["details"]
+
+
+async def test_revise_library_rejections(clients):
+    api, service = clients
+    result = await revisions.handle_revise_build(api, "b1", library="mage_tower", source="x")
+    assert result.isError and "not both" in result.content[0].text
+    service.build.assert_not_called()
