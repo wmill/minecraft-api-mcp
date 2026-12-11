@@ -153,7 +153,19 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         "y_offset": result.metadata.y_offset,
         "nbt_bytes": nbt_bytes,
         "support": _support_report(result.volume, result.metadata.ground_level),
+        **({"root_component": root} if (root := root_component(result.volume)) else {}),
     }
+
+
+def root_component(volume) -> str | None:
+    """Name of the component the script's entry returned ("Windmill"), from the blocks' component
+    paths; None when the root is a bare group or the paths carry no component name."""
+    voxel = next(iter(volume.voxels.values()), None)
+    path = getattr(getattr(voxel, "provenance", None), "component_path", None) or ""
+    head, _, rest = path.partition("/")
+    # A component's blocks are "Name" or "Name/body/..."; a bare root group's are "Group/child[i]".
+    is_component = head and not any(ch in head for ch in "[]<>") and (not rest or rest.startswith("body"))
+    return head[:120] if is_component else None
 
 
 def _support_report(volume, ground_level: int | None) -> dict[str, Any] | None:

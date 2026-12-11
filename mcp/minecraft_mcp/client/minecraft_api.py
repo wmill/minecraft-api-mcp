@@ -655,7 +655,8 @@ class MinecraftAPIClient:
         rotation: str = "NONE",
         include_entities: bool = True,
         replace_blocks: bool = True,
-        dry_run: bool = False
+        dry_run: bool = False,
+        name: Optional[str] = None,
     ) -> dict:
         """
         Place an NBT structure file at specified coordinates.
@@ -679,7 +680,7 @@ class MinecraftAPIClient:
         """
         nbt_bytes = base64.b64decode(nbt_file_data)
         return await self.place_nbt_structure_bytes(
-            nbt_bytes, filename, x, y, z, world, rotation, include_entities, replace_blocks, dry_run
+            nbt_bytes, filename, x, y, z, world, rotation, include_entities, replace_blocks, dry_run, name=name
         )
 
     async def place_nbt_structure_bytes(
@@ -699,6 +700,7 @@ class MinecraftAPIClient:
         provenance: Optional[dict] = None,
         replaces_build_id: Optional[str] = None,
         force: bool = False,
+        name: Optional[str] = None,
     ) -> dict:
         """Place structure NBT. With `stages` (a staged build's per-stage NBTs, in
         install order), the server places them on successive ticks instead of
@@ -726,6 +728,8 @@ class MinecraftAPIClient:
             data["replaces_build_id"] = replaces_build_id
         if force:
             data["force"] = "true"
+        if name:
+            data["name"] = name
 
         files = [("nbt_file", (filename, nbt_file_data, "application/octet-stream"))]
         if stages:

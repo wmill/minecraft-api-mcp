@@ -210,3 +210,10 @@ async def test_invalid_batches(clients, placements, message):
     result = await handle_place_many(api, placements=placements)
     assert result.isError and message in text(result)
     api.place_nbt_structure_bytes.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_labels_become_build_names(clients):
+    api, _, _ = clients
+    await handle_place_many(api, BATCH)
+    assert [c.kwargs.get("name") for c in real_calls(api)] == ["bakery", None]

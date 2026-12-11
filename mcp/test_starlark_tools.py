@@ -630,3 +630,33 @@ async def test_place_and_save_repeat_the_support_warning(clients):
 def test_cascade_issue_is_explained():
     text = starlark.support_text({**SUPPORT, "count": 1, "issues": [SUPPORT["issues"][-1]]})
     assert "oak_door at (1, 2, 1) needs its lower half below, found oak_door (itself unsupported) once its own support drops" in text
+
+
+async def test_placement_names_the_build(clients):
+    api, service = clients
+    service.get_artifact.return_value = {**deepcopy(BUILT), "root_component": "Windmill"}
+    api.place_nbt_structure_bytes.return_value = {"success": True, "build_id": "b1", "build_name": "North mill"}
+    result = await starlark.handle_place_starlark_structure(api, BUILT["artifact_id"], 1, 65, 2, name="North mill")
+    data = checked(result)
+    kwargs = api.place_nbt_structure_bytes.await_args.kwargs
+    assert kwargs["name"] == "North mill"
+    # Without a chosen name the mod names the build after the root component.
+    assert kwargs["provenance"]["details"]["root_component"] == "Windmill"
+    assert data["placement"]["build_name"] == "North mill"
+    assert "(North mill)" in result.content[0].text
+
+
+async def test_build_placement_takes_a_name_and_rejects_long_ones(clients):
+    api, _ = clients
+    checked(await starlark.handle_build_starlark_structure(
+        api, "source", placement={"x": 0, "y": 64, "z": 0, "name": "Bakery"}))
+    assert api.place_nbt_structure_bytes.await_args.kwargs["name"] == "Bakery"
+    data = checked(await starlark.handle_place_starlark_structure(api, BUILT["artifact_id"], 0, 64, 0, name="x" * 256))
+    assert data["ok"] is False
+
+
+def test_place_tools_advertise_a_build_name():
+    tools = {tool.name: tool for tool in TOOL_SCHEMAS}
+    for name in ("place_starlark_structure", "place_schematic", "place_nbt_structure", "revise_build"):
+        assert "Defaults to" in tools[name].inputSchema["properties"]["name"]["description"] or name == "revise_build"
+    assert "name" in tools["build_starlark_structure"].inputSchema["properties"]["placement"]["properties"]

@@ -99,10 +99,16 @@ public class BuildService {
      * that is larger than the structure (a revision snapshots the union of old and new bounds).
      */
     public record PlacementRecord(String filename, String world, int x, int y, int z, int sizeX, int sizeY, int sizeZ,
-                                  String rotation, BuildSource provenance, UUID parentId, BoundingBox restoreBounds) {
+                                  String rotation, BuildSource provenance, UUID parentId, BoundingBox restoreBounds,
+                                  String name) {
         public PlacementRecord(String filename, String world, int x, int y, int z, int sizeX, int sizeY, int sizeZ,
                                String rotation) {
-            this(filename, world, x, y, z, sizeX, sizeY, sizeZ, rotation, null, null, null);
+            this(filename, world, x, y, z, sizeX, sizeY, sizeZ, rotation, null, null, null, null);
+        }
+
+        public PlacementRecord(String filename, String world, int x, int y, int z, int sizeX, int sizeY, int sizeZ,
+                               String rotation, BuildSource provenance, UUID parentId, BoundingBox restoreBounds) {
+            this(filename, world, x, y, z, sizeX, sizeY, sizeZ, rotation, provenance, parentId, restoreBounds, null);
         }
     }
 
@@ -134,7 +140,9 @@ public class BuildService {
             }
         }
         String filename = record.filename();
-        Build build = new Build("NBT: " + filename,
+        String name = BuildNames.resolve(record.name(), parent == null ? null : parent.getName(),
+            record.provenance(), filename);
+        Build build = new Build(name,
             parent == null ? "Auto-recorded NBT structure placement" : "Revision of build " + parent.getId(), record.world());
         build.setParentBuildId(record.parentId());
         Build savedBuild = buildRepository.create(build);

@@ -469,6 +469,12 @@ components:
           description: Server ticks between install stages (staged builds only; default 2)
         support:
           $ref: "#/components/schemas/SupportReport"
+        root_component:
+          type: string
+          description: >-
+            Name of the component the entry returned (absent for a bare root group, or for
+            artifacts cached before it was recorded); MCP passes it in placement provenance so the
+            build is named after it
 
     SupportReport:
       type: object

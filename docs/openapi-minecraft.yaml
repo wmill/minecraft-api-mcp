@@ -3412,6 +3412,15 @@ components:
           enum: ["true", "false"]
           default: "false"
           description: With replaces_build_id, revise even though later overlapping builds would be erased
+        name:
+          type: string
+          maxLength: 255
+          description: >-
+            Name for the recorded build (trimmed; blank means unset). Default: a revision keeps
+            its parent's name unless that name was derived (starts with "NBT: ", "Starlark: " or
+            "Schematic: "); otherwise "Starlark: <details.library | details.root_component |
+            artifact_id>" or "Schematic: <details.title | schematic_id>" from the provenance, else
+            "NBT: <filename>".
       required: [nbt_file]
 
     NbtStructurePlaceResponse:
@@ -3439,6 +3448,9 @@ components:
           type: string
           format: uuid
           description: Recorded build; absent when the build database is unavailable
+        build_name:
+          type: string
+          description: Name the build was recorded under (absent when not recorded)
         undo_available:
           type: boolean
           description: True once the pre-placement snapshot has been written

@@ -77,7 +77,7 @@ async def test_client_sends_provenance_and_revision_fields(monkeypatch):
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(transport=httpx.MockTransport(respond), **kwargs))
     client = MinecraftAPIClient("http://minecraft")
     await client.place_nbt_structure_bytes(b"nbt", "a.nbt", 0, 64, 0, provenance={"kind": "schematic", "schematic_id": "7"},
-                                           replaces_build_id="b1", force=True)
+                                           replaces_build_id="b1", force=True, name="Old mill")
     await client.place_nbt_structure_bytes(b"nbt", "a.nbt", 0, 64, 0)
     await client.get_build_source("b1")
     await client.verify_build("b1")
@@ -86,6 +86,8 @@ async def test_client_sends_provenance_and_revision_fields(monkeypatch):
     assert b'name="provenance"\r\n\r\n{"kind":"schematic","schematic_id":"7"}' in body
     assert b'name="replaces_build_id"\r\n\r\nb1' in body
     assert b'name="force"\r\n\r\ntrue' in body
+    assert b'name="name"\r\n\r\nOld mill' in body
+    assert b'name="name"' not in seen[1].content
     assert b"provenance" not in seen[1].content and b"replaces_build_id" not in seen[1].content
     assert [r.url.path for r in seen[2:]] == ["/api/builds/b1/source", "/api/builds/b1/verify"]
     assert seen[2].method == seen[3].method == "GET"
@@ -203,6 +205,12 @@ async def test_revise_dry_run_reports_revision(clients):
     assert result.structuredContent["placement"]["revision"]["replaces_build_id"] == "b1"
     assert "first cleared back to its saved terrain" in result.content[0].text
     assert "7 blocks stay the same, 3 change" in result.content[0].text
+
+
+async def test_revise_passes_a_new_name(clients):
+    api, _ = clients
+    await revisions.handle_revise_build(api, "b1", x=110, name="Tower B")
+    assert api.place_nbt_structure_bytes.await_args.kwargs["name"] == "Tower B"
 
 
 async def test_revise_moves_and_rotates(clients):

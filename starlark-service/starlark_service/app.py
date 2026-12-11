@@ -133,6 +133,7 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
             # Staged builds only: install stages in order and the ticks between them.
             **{key: result[key] for key in ("stages", "stage_delay_ticks") if key in result},
             **({"support": result["support"]} if result.get("support") is not None else {}),
+            **({"root_component": result["root_component"]} if result.get("root_component") else {}),
         }
         cache.store_source(cfg.cache_dir, identifier, request.source)
         cache.store_metadata(cfg.cache_dir, identifier, metadata)
