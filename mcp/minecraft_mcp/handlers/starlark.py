@@ -92,6 +92,51 @@ def library_loads(source: str | None) -> list[str]:
     return sorted({f"{name}@{version}" for name, version in LIBRARY_LOAD.findall(source or "")})
 
 
+LIBRARY_REF = re.compile(r"^([a-z][a-z0-9_]{1,47})(?:@(\d+))?$")
+
+
+class LibraryFailure(Exception):
+    """A library reference that could not be resolved; `result` is the tool error to return."""
+
+    def __init__(self, result: CallToolResult):
+        super().__init__("library reference not resolved")
+        self.result = result
+
+
+def deprecation_text(ref: str, deprecated: dict[str, Any]) -> str:
+    replaced = f" Use {deprecated['replaced_by']} instead." if deprecated.get("replaced_by") else ""
+    return f"Warning: {ref} is deprecated: {deprecated.get('reason')}.{replaced}"
+
+
+async def resolve_library(client: StarlarkServiceClient, ref: str) -> dict[str, Any]:
+    """A saved script by "name" (latest) or "name@N": its source, version record and notes for the agent."""
+    match = LIBRARY_REF.fullmatch(ref.strip())
+    if not match:
+        raise LibraryFailure(_failure("invalid_request", f"library must be a saved script name or name@version, got {ref!r}.",
+                                      "Use search_starlark_library to find saved scripts."))
+    name, version = match[1], int(match[2]) if match[2] else None
+    try:
+        meta = await client.get_library_entry(name)
+        resolved, source = await client.get_library_source(name, version)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in (400, 404):
+            raise LibraryFailure(_failure("not_found", _detail(exc), "Use search_starlark_library to find saved scripts.")) from exc
+        raise
+    record = next(v for v in meta["versions"] if v["version"] == resolved)
+    pinned = f"{name}@{resolved}"
+    notes = []
+    if meta.get("deprecated"):
+        notes.append(deprecation_text(name, meta["deprecated"]))
+    if resolved != meta["latest"]:
+        notes.append(f"Note: {pinned} is not the latest version (v{meta['latest']}).")
+    return {"ref": pinned, "source": source, "record": record, "meta": meta, "notes": notes}
+
+
+def library_props(record: dict[str, Any], props: dict[str, Any] | None) -> dict[str, Any]:
+    """The props a library version was saved with, overridden by `props`."""
+    return {**(record.get("props") or {}), **(props or {})}
+
+
 def starlark_provenance(metadata: dict[str, Any], source: str | None, request: dict[str, Any],
                         requested: dict[str, int], applied_offset: int, apply_y_offset: bool) -> dict[str, Any]:
     """What the mod records with the build so revise_build can recompile it later."""
@@ -100,6 +145,8 @@ def starlark_provenance(metadata: dict[str, Any], source: str | None, request: d
         "props": request.get("props") or {}, "y_offset": applied_offset, "target": requested,
         "details": {"apply_y_offset": apply_y_offset, "library_loads": library_loads(source)},
     }
+    if request.get("library"):
+        provenance["details"]["library"] = request["library"]
     if request.get("root_size") is not None:
         provenance["root_size"] = request["root_size"]
     if source is not None:
@@ -367,11 +414,13 @@ def _ground_text(info: dict[str, Any], placed: bool) -> str:
 
 
 async def handle_build_starlark_structure(
-    api_client: MinecraftAPIClient, source: str, entry: str = "build",
+    api_client: MinecraftAPIClient, source: str | None = None, entry: str | None = None,
     props: dict[str, Any] | None = None, root_size: list[int] | None = None,
     placement: dict[str, Any] | None = None, include_preview: bool = False,
-    ground: dict[str, Any] | None = None, **arguments,
+    ground: dict[str, Any] | None = None, library: str | None = None, **arguments,
 ) -> CallToolResult:
+    if (source is None) == (library is None):
+        return _failure("invalid_request", "Pass exactly one of source (a full script) or library (a saved script name).")
     try:
         target = Placement.model_validate(placement) if placement is not None else None
         ground_spec = GroundSpec.model_validate(ground) if ground is not None else None
@@ -379,13 +428,22 @@ async def handle_build_starlark_structure(
         return _failure("invalid_request", str(exc))
     client = _starlark_client()
     ground_info = None
+    saved = None
     try:
+        if library is not None:
+            saved = await resolve_library(client, library)
+            record = saved["record"]
+            source = saved["source"]
+            entry = entry or record.get("entry")
+            props = library_props(record, props)
+            root_size = root_size if root_size is not None else record.get("root_size")
+        entry = entry or "build"
         if ground_spec is not None:
             grid, ground_info = await _ground_prop(api_client, client, ground_spec, target, source, entry,
                                                    props or {}, root_size)
             props = {**(props or {}), ground_spec.prop: grid}
         result = await client.build(source, entry=entry, props=props, root_size=root_size)
-    except GroundError as failure:
+    except (GroundError, LibraryFailure) as failure:
         return failure.result
     except PendingOperation as pending:
         return pending_result(pending)
@@ -397,6 +455,12 @@ async def handle_build_starlark_structure(
     payload = {key: result[key] for key in BUILD_FIELDS if key in result}
     payload.update(ok=True, compilation_ok=True)
     summary = _build_summary(result)
+    if saved is not None:
+        payload["library"] = saved["ref"]
+        shown = {key: value for key, value in (props or {}).items() if not isinstance(value, list) or not value
+                 or not isinstance(value[0], list)}
+        summary = " ".join([f"Built library script {saved['ref']} (entry {entry}, props {shown}).",
+                            *saved["notes"], summary])
     if ground_info is not None:
         payload["ground"] = ground_info
         summary += "\n" + _ground_text(ground_info, placed=target is not None)
@@ -405,7 +469,8 @@ async def handle_build_starlark_structure(
                         f"{ground_info['size'][0]}x{ground_info['size'][1]}.")
     if target is not None:
         placed = await _place(api_client, client, result, target, source=source,
-                              request={"entry": entry, "props": props or {}, "root_size": root_size})
+                              request={"entry": entry, "props": props or {}, "root_size": root_size,
+                                       "library": saved["ref"] if saved else None})
         payload.update(placed.structuredContent)
         response = _response(payload, summary + "\n" + placed.content[0].text)
     else:
@@ -579,6 +644,9 @@ async def handle_save_starlark_script(
     ref = f"{result['name']}@{result['version']}"
     lines = [f"Saved {ref}." if result["created"] else f"{ref} already holds this exact source; nothing new saved.",
              f"Size {_size_text(result)}, artifact {result['artifact_id']}."]
+    if result.get("deprecated"):
+        lines.append(deprecation_text(result["name"], result["deprecated"])
+                     + " Saving a version does not clear this; deprecate_starlark_script(undo=true) does.")
     if result.get("dropped_props"):
         lines.append(f"Grid props ({', '.join(result['dropped_props'])}) are site-specific, so they were left out: "
                      "the saved version and its stats are the build without them. Pass a fresh ground when building it.")
@@ -599,12 +667,13 @@ async def handle_save_starlark_script(
 
 async def handle_search_starlark_library(
     api_client: MinecraftAPIClient, query: str = "", tag: str | None = None, author: str | None = None,
-    max_size: list[int | None] | None = None, limit: int = 10, **arguments,
+    max_size: list[int | None] | None = None, limit: int = 10, include_deprecated: bool = False, **arguments,
 ) -> CallToolResult:
     max_x, max_y, max_z = (list(max_size or []) + [None, None, None])[:3]
     try:
         result = await _starlark_client().search_library(q=query, tag=tag, author=author, max_x=max_x,
-                                                         max_y=max_y, max_z=max_z, limit=limit)
+                                                         max_y=max_y, max_z=max_z, limit=limit,
+                                                         include_deprecated=True if include_deprecated else None)
     except PendingOperation as pending:
         return pending_result(pending)
     except Exception as exc:
@@ -612,13 +681,19 @@ async def handle_search_starlark_library(
     entries = result.get("results") or []
     if not entries:
         return format_success_response("No saved scripts match. Write a new one and save it with save_starlark_script.")
-    lines = [f"{len(entries)} saved script(s); get_starlark_script(name) returns source and details:"]
+    lines = [f"{len(entries)} saved script(s); get_starlark_script(name) returns source and details, and "
+             "build_starlark_structure(library=name, props=...) builds one without copying its source:"]
     for entry in entries:
-        line = f"- {entry['name']}@{entry['latest']} — {entry['title']} ({_size_text(entry)}"
+        line = f"- {entry['name']}@{entry['latest']}" + (" [DEPRECATED]" if entry.get("deprecated") else "")
+        line += f" — {entry['title']} ({_size_text(entry)}"
         line += f"; tags {', '.join(entry['tags'])})" if entry["tags"] else ")"
         line += f": {entry['description']}"
+        if entry.get("params"):
+            line += f"\n  entry params: {_params_text(entry['params'])}"
         if entry["exports"]:
             line += f"\n  exports {_signatures_text(entry)} via {entry['load_path']}"
+        if entry.get("deprecated"):
+            line += "\n  " + deprecation_text(entry["name"], entry["deprecated"])
         lines.append(line)
     return format_success_response("\n".join(lines))
 
@@ -644,6 +719,8 @@ async def handle_get_starlark_script(api_client: MinecraftAPIClient, name: str, 
              f"Size {_size_text(record)}, {record['block_count']} blocks, "
              f"ground_level={record['ground_level']}; entry {record['entry']}({_params_text(record['params'])})"
              + (f" built with props {record['props']}" if record["props"] else "") + "."]
+    if meta.get("deprecated"):
+        lines.insert(1, deprecation_text(name, meta["deprecated"]))
     if meta["tags"]:
         lines.append("Tags: " + ", ".join(meta["tags"]))
     lineage = [f"author {record['author']}" if record.get("author") else "",
@@ -662,7 +739,32 @@ async def handle_get_starlark_script(api_client: MinecraftAPIClient, name: str, 
         lines.append("Used by: " + ", ".join(f"{d['name']}@{d['version']} (loads v{d['loads_version']})"
                                              for d in dependents)
                      + ". Loads are pinned, so new versions never change these until they are re-saved.")
-    lines.append(f"Fork: edit and build the source below, then save_starlark_script with parent=\"{ref}\" "
-                 f"(same name for a new version, or a new name).")
+    lines.append(f"Build as is: build_starlark_structure(library=\"{ref}\", props={{...}}) (props override the "
+                 f"saved ones; no need to copy the source). Fork: edit and build the source below, then "
+                 f"save_starlark_script with parent=\"{ref}\" (same name for a new version, or a new name).")
     lines.append(f"\n```python\n{source.rstrip()}\n```")
     return format_success_response("\n".join(lines))
+
+
+async def handle_deprecate_starlark_script(api_client: MinecraftAPIClient, name: str, reason: str | None = None,
+                                           replaced_by: str | None = None, undo: bool = False,
+                                           **arguments) -> CallToolResult:
+    body: dict[str, Any] = {"undo": True} if undo else {"reason": reason, "replaced_by": replaced_by}
+    try:
+        result = await _starlark_client().deprecate_library(name, {k: v for k, v in body.items() if v is not None})
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            return _failure("not_found", _detail(exc), "Use search_starlark_library to find saved scripts.")
+        if exc.response.status_code == 400:
+            return _failure("invalid_request", _detail(exc))
+        return _service_error(exc)
+    except PendingOperation as pending:
+        return pending_result(pending)
+    except Exception as exc:
+        return _service_error(exc)
+    if undo:
+        return format_success_response(f"{result['name']} is no longer deprecated; it shows in searches again.")
+    return format_success_response(
+        f"Deprecated {result['name']} (latest v{result['latest']}). " + deprecation_text(result["name"], result["deprecated"])
+        + " It is hidden from search_starlark_library unless include_deprecated=true. Saved versions stay loadable "
+        "and buildable, so scripts and placed builds that use them keep working.")

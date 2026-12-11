@@ -245,6 +245,29 @@ def save_version(library_dir: Path, name: str, source: str, build: dict[str, Any
     return meta, record, True
 
 
+def set_deprecated(library_dir: Path, name: str, *, reason: str | None, replaced_by: str | None,
+                   undo: bool = False) -> dict[str, Any]:
+    """Mark an entry deprecated (or clear the mark). Versions stay loadable; only meta.json changes."""
+    meta = load_meta(library_dir, name)
+    if undo:
+        meta.pop("deprecated", None)
+    else:
+        if not (reason and reason.strip()):
+            raise LibraryError("reason is required to deprecate a library entry")
+        if replaced_by is not None:
+            match = REF_PATTERN.fullmatch(replaced_by)
+            target = match[1] if match else replaced_by
+            if target == meta["name"] and not match:
+                raise LibraryError("replaced_by must name another entry, or a version of this one (name@N)")
+            target_meta = load_meta(library_dir, target)
+            if match and int(match[2]) > target_meta["latest"]:
+                raise LibraryNotFound(f"replaced_by {replaced_by} not found; {target} latest is {target_meta['latest']}")
+        meta["deprecated"] = {"reason": reason.strip(), "replaced_by": replaced_by,
+                              "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    _write_json(_entry_dir(library_dir, name) / "meta.json", meta)
+    return meta
+
+
 def used_by(entries: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
     """Library versions whose source loads any version of `name` (a reverse dependency index)."""
     prefix = f"library/{name}/v"
@@ -276,19 +299,23 @@ def summary(meta: dict[str, Any]) -> dict[str, Any]:
         "loads": latest["loads"],
         "parent": latest["parent"],
         "load_path": load_path(meta["name"], meta["latest"]),
+        **({"deprecated": meta["deprecated"]} if meta.get("deprecated") else {}),
     }
 
 
 def search(entries: list[dict[str, Any]], query: str = "", *, tag: str | None = None,
            author: str | None = None, max_size: tuple[int | None, int | None, int | None] = (None, None, None),
-           limit: int = 10) -> list[dict[str, Any]]:
-    """Term-count ranking (name/title/tag hits weigh more), newest first on ties."""
+           limit: int = 10, include_deprecated: bool = False) -> list[dict[str, Any]]:
+    """Term-count ranking (name/title/tag hits weigh more), newest first on ties. Deprecated entries are
+    left out unless asked for."""
     terms = [term.lower() for term in query.split() if term.strip()]
     tag = tag.strip().lower() if tag else None
     author = author.strip().lower() if author else None
 
     def matches(meta: dict[str, Any]) -> bool:
         latest = meta["versions"][-1]
+        if meta.get("deprecated") and not include_deprecated:
+            return False
         if tag and tag not in meta["tags"]:
             return False
         if author and author not in {(v.get("author") or "").lower() for v in meta["versions"]}:

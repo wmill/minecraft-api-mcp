@@ -129,6 +129,12 @@ class StarlarkServiceClient:
             response.raise_for_status()
             return response.json()
 
+    async def deprecate_library(self, name: str, body: dict[str, Any]) -> dict[str, Any]:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(f"{self.base_url}/library/{name}/deprecate", json=body)
+            response.raise_for_status()
+            return response.json()
+
     async def get_library_source(self, name: str, version: int | None = None) -> tuple[int, str]:
         async with httpx.AsyncClient(timeout=10.0) as client:
             params = {"version": version} if version is not None else {}

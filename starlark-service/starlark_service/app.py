@@ -46,6 +46,12 @@ class LibrarySaveRequest(BaseModel):
     parent: str | None = None
 
 
+class LibraryDeprecateRequest(BaseModel):
+    reason: str | None = None
+    replaced_by: str | None = None
+    undo: bool = False
+
+
 def create_app(config: ServiceConfig | None = None) -> FastAPI:
     cfg = config or load_config()
     app = FastAPI(title="Minecraft Starlark Build Service")
@@ -175,14 +181,16 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
             "params": record["params"],
             "size": record["size"],
             **({"dropped_props": dropped} if dropped else {}),
+            **({"deprecated": meta["deprecated"]} if meta.get("deprecated") else {}),
         }
 
     @app.get("/library/search")
     async def search_library(q: str = "", tag: str | None = None, author: str | None = None,
                              max_x: int | None = None, max_y: int | None = None, max_z: int | None = None,
-                             limit: int = 10) -> dict[str, Any]:
+                             limit: int = 10, include_deprecated: bool = False) -> dict[str, Any]:
         results = library.search(library.list_meta(cfg.library_dir), q, tag=tag, author=author,
-                                 max_size=(max_x, max_y, max_z), limit=limit)
+                                 max_size=(max_x, max_y, max_z), limit=limit,
+                                 include_deprecated=include_deprecated)
         return {"results": results, "count": len(results)}
 
     @app.get("/library/{name}")
@@ -191,6 +199,15 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
             meta = library.load_meta(cfg.library_dir, name)
         return {**meta, "load_path": library.load_path(meta["name"], meta["latest"]),
                 "used_by": library.used_by(library.list_meta(cfg.library_dir), meta["name"])}
+
+    @app.post("/library/{name}/deprecate")
+    async def deprecate_library_entry(name: str, request: LibraryDeprecateRequest) -> dict[str, Any]:
+        async with library_lock:
+            with library_errors():
+                meta = library.set_deprecated(cfg.library_dir, name, reason=request.reason,
+                                              replaced_by=request.replaced_by, undo=request.undo)
+        return {"ok": True, "name": meta["name"], "latest": meta["latest"],
+                "deprecated": meta.get("deprecated")}
 
     @app.get("/library/{name}/source")
     async def get_library_source(name: str, version: int | None = None) -> PlainTextResponse:

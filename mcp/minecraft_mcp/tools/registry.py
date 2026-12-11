@@ -111,6 +111,7 @@ TOOL_HANDLERS: dict[str, ToolHandler] = {
     "save_starlark_script": starlark.handle_save_starlark_script,
     "search_starlark_library": starlark.handle_search_starlark_library,
     "get_starlark_script": starlark.handle_get_starlark_script,
+    "deprecate_starlark_script": starlark.handle_deprecate_starlark_script,
 }
 
 

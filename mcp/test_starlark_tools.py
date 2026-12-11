@@ -260,6 +260,7 @@ STARLARK_TOOLS = [
     "save_starlark_script",
     "search_starlark_library",
     "get_starlark_script",
+    "deprecate_starlark_script",
     "get_starlark_preview",
 ]
 
@@ -343,7 +344,7 @@ async def test_search_formats_results_and_size_filter(clients):
     }]}
     result = await starlark.handle_search_starlark_library(api, query="pillar", max_size=[5, None, 5])
     service.search_library.assert_awaited_once_with(q="pillar", tag=None, author=None, max_x=5, max_y=None,
-                                                    max_z=5, limit=10)
+                                                    max_z=5, limit=10, include_deprecated=None)
     text = result.content[0].text
     assert "pillar@2 — Stone pillar (demo build() 1x3x1; tags structural)" in text
     assert "exports Pillar(height=2) via ../library/pillar/v2.star" in text
@@ -497,3 +498,87 @@ async def test_staged_build_summary_mentions_stages(clients):
     result = await starlark.handle_build_starlark_structure(api, "source")
     assert checked(result)["stages"] == STAGED["stages"]
     assert "3 install stages, 3 ticks apart" in result.content[0].text
+
+
+def library_meta(**overrides):
+    meta = deepcopy(META)
+    meta["versions"][1].update(props={"height": 4, "roof": "slate"}, root_size=None)
+    meta.update(overrides)
+    return meta
+
+
+async def test_build_from_library_uses_saved_source_and_props(clients):
+    api, service = clients
+    service.get_library_entry.return_value = library_meta()
+    service.get_library_source.return_value = (2, "LIB SOURCE")
+    result = await starlark.handle_build_starlark_structure(
+        api, library="pillar", props={"height": 6}, placement={"x": 1, "y": 64, "z": 2})
+    data = checked(result)
+    service.get_library_source.assert_awaited_once_with("pillar", None)
+    service.build.assert_awaited_once_with("LIB SOURCE", entry="build", props={"height": 6, "roof": "slate"},
+                                           root_size=None)
+    assert data["library"] == "pillar@2"
+    provenance = api.place_nbt_structure_bytes.await_args.kwargs["provenance"]
+    assert provenance["source"] == "LIB SOURCE"
+    assert provenance["details"]["library"] == "pillar@2"
+    assert "Built library script pillar@2" in result.content[0].text
+
+
+async def test_build_from_old_deprecated_library_version_warns(clients):
+    api, service = clients
+    service.get_library_entry.return_value = library_meta(
+        deprecated={"reason": "leaky roof", "replaced_by": "pillar_two"})
+    service.get_library_source.return_value = (1, "OLD")
+    text = (await starlark.handle_build_starlark_structure(api, library="pillar@1")).content[0].text
+    service.get_library_source.assert_awaited_once_with("pillar", 1)
+    assert "pillar is deprecated: leaky roof. Use pillar_two instead." in text
+    assert "not the latest version (v2)" in text
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"source": "x", "library": "pillar"}, {"library": "Bad Name"}])
+async def test_build_library_argument_errors(clients, kwargs):
+    api, service = clients
+    result = await starlark.handle_build_starlark_structure(api, **kwargs)
+    assert result.isError
+    service.build.assert_not_called()
+
+
+async def test_build_unknown_library_script(clients):
+    api, service = clients
+    request = httpx.Request("GET", "http://service/library/missing")
+    service.get_library_entry.side_effect = httpx.HTTPStatusError(
+        "missing", request=request, response=httpx.Response(404, json={"detail": "library entry 'missing' not found"},
+                                                            request=request))
+    result = await starlark.handle_build_starlark_structure(api, library="missing")
+    assert result.isError and "not found" in result.content[0].text
+    service.build.assert_not_called()
+
+
+async def test_search_marks_deprecated_and_lists_params(clients):
+    api, service = clients
+    service.search_library.return_value = {"results": [{
+        "name": "pillar", "latest": 2, "title": "Stone pillar", "description": "A column", "tags": [],
+        "size": [1, 3, 1], "exports": [], "params": [{"name": "height", "default": 3}],
+        "load_path": "../library/pillar/v2.star", "deprecated": {"reason": "old", "replaced_by": None},
+    }]}
+    text = (await starlark.handle_search_starlark_library(api, include_deprecated=True)).content[0].text
+    assert service.search_library.await_args.kwargs["include_deprecated"] is True
+    assert "pillar@2 [DEPRECATED]" in text and "entry params: height=3" in text
+    assert "pillar is deprecated: old." in text
+
+
+async def test_deprecate_and_undo(clients):
+    api, service = clients
+    service.deprecate_library.return_value = {"ok": True, "name": "pillar", "latest": 2,
+                                              "deprecated": {"reason": "old", "replaced_by": "pillar_two@1"}}
+    text = (await starlark.handle_deprecate_starlark_script(api, "pillar", reason="old",
+                                                            replaced_by="pillar_two@1")).content[0].text
+    service.deprecate_library.assert_awaited_once_with("pillar", {"reason": "old", "replaced_by": "pillar_two@1"})
+    assert "Use pillar_two@1 instead" in text and "stay loadable" in text
+    service.deprecate_library.return_value = {"ok": True, "name": "pillar", "latest": 2, "deprecated": None}
+    text = (await starlark.handle_deprecate_starlark_script(api, "pillar", undo=True)).content[0].text
+    assert service.deprecate_library.await_args.args == ("pillar", {"undo": True})
+    assert "no longer deprecated" in text
+    service.deprecate_library.side_effect = status_error(400, "reason is required to deprecate a library entry")
+    result = await starlark.handle_deprecate_starlark_script(api, "pillar")
+    assert result.isError and "reason is required" in result.content[0].text
