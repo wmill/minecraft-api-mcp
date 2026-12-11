@@ -1922,6 +1922,10 @@ TOOL_REVISE_BUILD = Tool(
             "x": {"type": "integer", "description": "New requested x (default: unchanged)."},
             "y": {"type": "integer", "description": "New requested walking-plane y; ground offset is reapplied (default: unchanged)."},
             "z": {"type": "integer", "description": "New requested z (default: unchanged)."},
+            "anchor": {"type": "string", "enum": ["origin", "corner"], "default": "origin", "description": (
+                "What x/z name, as for the place tools. 'origin' (default): the rotation pivot, so a new rotation "
+                "swings the build about it. 'corner': the north-west corner of the revised footprint; x/z default "
+                "to the current footprint's north-west corner, so rotating or resizing keeps that corner fixed.")},
             "dry_run": {"type": "boolean", "default": False,
                         "description": "Compile and report what the revision would change without touching the world."},
             "force": {"type": "boolean", "default": False,

@@ -13,6 +13,7 @@ from ..client.minecraft_api import MinecraftAPIClient
 from ..client.operations import PendingOperation, pending_result
 from ..utils.formatting import format_error_response
 from ..utils.starlark_diagnostics import compact_diagnostics, diagnostic_text
+from ..utils import ground
 from ..utils.starlark_models import Placement
 from . import schematics, starlark
 
@@ -189,7 +190,8 @@ async def handle_revise_build(
     props: Optional[dict[str, Any]] = None, entry: Optional[str] = None, root_size: Optional[list[int]] = None,
     schematic_id: Optional[str] = None, rotation: Optional[str] = None, x: Optional[int] = None,
     y: Optional[int] = None, z: Optional[int] = None, dry_run: bool = False, force: bool = False,
-    include_preview: bool = False, library: Optional[str] = None, name: Optional[str] = None, **arguments,
+    include_preview: bool = False, library: Optional[str] = None, name: Optional[str] = None,
+    anchor: Optional[str] = None, **arguments,
 ) -> CallToolResult:
     """Recompile/re-fetch a placement with changes and swap it in place in one locked step."""
     try:
@@ -206,9 +208,19 @@ async def handle_revise_build(
     placement = info["placement"]
     origin = placement["origin"]
     target = recorded.get("target") or {"x": origin["x"], "y": origin["y"] - (recorded.get("y_offset") or 0), "z": origin["z"]}
+    new_rotation = rotation or placement.get("rotation", "NONE")
+    anchor = (anchor or "origin").lower()
+    if anchor not in ground.ANCHORS:
+        return _error(f"anchor must be one of {', '.join(ground.ANCHORS)}.")
+    if anchor == "corner":
+        # x/z name the north-west corner of the revised footprint; by default the current one, so a rotation
+        # or a resize stays on the same corner instead of swinging about the origin.
+        size = placement["size"]
+        min_x, min_z, _, _ = ground.footprint(origin["x"], origin["z"], size["x"], size["z"],
+                                              placement.get("rotation", "NONE"))
+        target = {**target, "x": min_x, "z": min_z}
     new_target = {"x": target["x"] if x is None else x, "y": target["y"] if y is None else y,
                   "z": target["z"] if z is None else z}
-    new_rotation = rotation or placement.get("rotation", "NONE")
     world = info["build"].get("world") or "minecraft:overworld"
     details = recorded.get("details") or {}
     moved = new_target != target or new_rotation != placement.get("rotation")
@@ -223,7 +235,7 @@ async def handle_revise_build(
         return await schematics.place_schematic(
             api_client, new_id, new_target["x"], new_target["y"], new_target["z"], world, new_rotation,
             details.get("include_entities", True), True, details.get("apply_ground_offset", True), dry_run,
-            replaces_build_id=build_id, force=force, name=name)
+            replaces_build_id=build_id, force=force, name=name, anchor=anchor)
 
     if schematic_id is not None:
         return _error("This build is a Starlark placement; pass source/library/props/entry/root_size, not schematic_id.")
@@ -275,7 +287,7 @@ async def handle_revise_build(
     try:
         target_placement = Placement(x=new_target["x"], y=new_target["y"], z=new_target["z"], world=world,
                                      rotation=new_rotation, apply_y_offset=details.get("apply_y_offset", True),
-                                     dry_run=dry_run, name=name)
+                                     dry_run=dry_run, name=name, anchor=anchor)
     except ValidationError as exc:
         return _error(str(exc))
     try:
