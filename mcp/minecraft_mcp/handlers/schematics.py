@@ -13,6 +13,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent
 from ..client.minecraft_api import MinecraftAPIClient
 from ..client.schematic_service import SchematicServiceClient
 from ..config import SCHEMATIC_SERVICE_URL
+from ..utils import ground
 from ..utils.formatting import format_dry_run, format_error_response, format_success_response, undo_hint
 
 
@@ -254,16 +255,17 @@ async def handle_place_schematic(
     replace_blocks: bool = True,
     apply_ground_offset: bool = True,
     dry_run: bool = False,
+    anchor: str = "origin",
     **arguments,
 ) -> CallToolResult:
     return await place_schematic(api_client, str(schematic_id), x, y, z, world, rotation, include_entities,
-                                 replace_blocks, apply_ground_offset, dry_run)
+                                 replace_blocks, apply_ground_offset, dry_run, anchor=anchor)
 
 
 async def place_schematic(
     api_client: MinecraftAPIClient, schematic_id: str, x: int, y: int, z: int, world: Optional[str],
     rotation: str, include_entities: bool, replace_blocks: bool, apply_ground_offset: bool, dry_run: bool,
-    *, replaces_build_id: Optional[str] = None, force: bool = False,
+    *, replaces_build_id: Optional[str] = None, force: bool = False, anchor: str = "origin",
 ) -> CallToolResult:
     """Place a catalog schematic, recording its id as the build's provenance. With
     `replaces_build_id` the placement revises that build in place (see revise_build)."""
@@ -284,6 +286,12 @@ async def place_schematic(
     except Exception as exc:
         return format_error_response(exc, "loading schematic NBT")
 
+    try:
+        x, z, anchor_info = ground.anchored_origin(x, z, rotation, anchor, nbt_bytes)
+    except ValueError as exc:
+        return CallToolResult(content=[TextContent(type="text", text=(
+            f"Can't place schematic {schematic_id} with anchor={anchor!r}: {exc}"))], isError=True)
+    anchor_note = ground.anchor_text(anchor_info)
     ground_level = _ground_level(metadata)
     place_y = y - ground_level if apply_ground_offset else y
     provenance = None if dry_run else schematic_provenance(
@@ -317,8 +325,11 @@ async def place_schematic(
 
     offset_note = (f"Structure origin y={place_y} (requested walking plane y={y}, ground_level offset {ground_level})."
                    if apply_ground_offset and ground_level else "")
+    if anchor_info and isinstance(result, dict):
+        result = {**result, "anchor": anchor_info}
     if result.get("success") and result.get("dry_run"):
         text = format_dry_run(result) + (f"\n{offset_note}" if offset_note else "")
+        text += f"\n{anchor_note}" if anchor_note else ""
         return CallToolResult(content=[TextContent(type="text", text=text)], structuredContent=result)
 
     if not result.get("success"):
@@ -331,6 +342,8 @@ async def place_schematic(
     msg = f"Placed schematic {schematic_id} ({title}) at ({x}, {place_y}, {z}) with rotation {rotation}."
     if offset_note:
         msg += f"\n{offset_note}"
+    if anchor_note:
+        msg += f"\n{anchor_note}"
     if result.get("build_id"):
         msg += f"\nRecorded as build: {result['build_id']}"
     if result.get("revision"):

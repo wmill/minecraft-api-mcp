@@ -118,6 +118,17 @@ fractions, and a `placement`: `{x: min_x, z: min_z, rotation: NONE}`, or for a r
 Those are the arguments for `place_starlark_structure`/`place_schematic`,
 `render_region(proposed=...)` and the entries of `place_many`.
 
+### Corner anchor
+
+Those tools (and `build_starlark_structure`'s `placement`) also take `anchor: "corner"`. Then x/z
+name the north-west (min x, min z) corner of the footprint after rotation, the way plot and survey
+bounds are given, instead of the pivot. The MCP server reads the structure's size from its NBT and
+converts the corner to the origin (`utils/ground.py` `anchored_origin`); the mod is unchanged and
+the recorded provenance target is the origin, so `revise_build` keeps the position. Results add an
+`anchor` object with the corner, origin and footprint. With `ground`, the footprint is surveyed from
+the corner and `ground.x/z` must be omitted. A find_plot `placement` is already an origin: use it
+with the default `anchor: "origin"`, or pass the plot's `min_x`/`min_z` with `anchor: "corner"`.
+
 The same limitations as the survey apply: logs and leaves are vegetation, not ground; roofs can count
 as ground; unrecorded construction is not detected; nothing is reserved. Sampling a full 256x256 area
 reads a few hundred thousand blocks on the server thread in one go.

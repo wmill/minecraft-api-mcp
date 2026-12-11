@@ -12,6 +12,8 @@ from ..utils.access_models import AccessResult
 from .area_locks import AREA_LOCK_TOOLS, LOCK_ID_SCHEMA, LOCK_WRITE_TOOLS
 from .markers import MARKER_TOOLS
 
+ANCHOR_DESCRIPTION = Placement.model_fields["anchor"].description
+
 
 # World Tools
 TOOL_GET_PLAYERS = Tool(
@@ -423,6 +425,8 @@ TOOL_RENDER_REGION = Tool(
                        for key in ("x", "y", "z")},
                     "rotation": {"type": "string", "enum": ["NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"],
                                  "default": "NONE"},
+                    "anchor": {"type": "string", "enum": ["origin", "corner"], "default": "origin",
+                               "description": ANCHOR_DESCRIPTION},
                     "apply_offset": {"type": "boolean", "default": True,
                                      "description": ("Apply the artifact's y_offset / the schematic's ground offset, "
                                                      "like the place tools' apply_y_offset / apply_ground_offset")},
@@ -2315,6 +2319,8 @@ TOOL_PLACE_SCHEMATIC = Tool(
                 "enum": ["NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"],
                 "default": "NONE"
             },
+            "anchor": {"type": "string", "enum": ["origin", "corner"], "default": "origin",
+                       "description": ANCHOR_DESCRIPTION},
             "include_entities": {
                 "type": "boolean",
                 "description": "Whether to include entities from the NBT structure",
@@ -2367,6 +2373,8 @@ TOOL_PLACE_MANY = Tool(
                            for key in ("x", "y", "z")},
                         "rotation": {"type": "string", "enum": ["NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"],
                                      "default": "NONE"},
+                        "anchor": {"type": "string", "enum": ["origin", "corner"], "default": "origin",
+                                   "description": ANCHOR_DESCRIPTION},
                         "apply_offset": {"type": "boolean", "default": True,
                                          "description": ("Apply the artifact's y_offset / the schematic's ground offset, "
                                                          "like apply_y_offset / apply_ground_offset")},

@@ -17,6 +17,7 @@ import httpx
 from mcp.types import CallToolResult, TextContent
 
 from ..client.minecraft_api import MinecraftAPIClient
+from ..utils import ground
 from . import structures
 from .starlark import FRAME_NOTE, FRAMED_VIEWS, ORIENTATION_NOTE, _detail, _image, _starlark_client
 
@@ -189,7 +190,12 @@ async def _load_proposed(proposed: dict[str, Any]) -> dict[str, Any] | CallToolR
 
 
 def _proposed_text(plan: dict[str, Any], info: dict[str, str], world: str, extent: str, region_id: str) -> str:
-    where = f"x={plan['x']}, y={plan['y']}, z={plan['z']}, rotation {plan['rotation']}"
+    anchor = plan.get("anchor")
+    if anchor:
+        where = (f"x={anchor['corner']['x']}, y={plan['y']}, z={anchor['corner']['z']}, rotation {plan['rotation']}, "
+                 f"anchor corner")
+    else:
+        where = f"x={plan['x']}, y={plan['y']}, z={plan['z']}, rotation {plan['rotation']}"
     text = (f"Proposed placement preview (nothing was placed): {plan['kind']} {plan['id']} as "
             f"{plan['place_tool']}({where}) would place it")
     if plan["offset"]:
@@ -200,5 +206,7 @@ def _proposed_text(plan: dict[str, Any], info: dict[str, str], world: str, exten
         text += f". The structure occupies x {b[0]}..{b[3]}, y {b[1]}..{b[4]}, z {b[2]}..{b[5]}"
     except (KeyError, ValueError, IndexError):
         pass
+    if anchor:
+        text += f". {ground.anchor_text(anchor)[:-1]}"
     return (f"{text}, shown in {world}: {extent}. Region id {region_id}. Air in the structure replaces what is "
             "there, as in a real placement; terrain it does not cover stays as it is now.")

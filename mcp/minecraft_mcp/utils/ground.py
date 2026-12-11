@@ -39,6 +39,16 @@ def footprint(x0: int, z0: int, width: int, length: int, rotation: str) -> tuple
     return min(xs), min(zs), max(xs), max(zs)
 
 
+ANCHORS = ("origin", "corner")
+
+
+def origin_for_corner(corner_x: int, corner_z: int, width: int, length: int, rotation: str) -> tuple[int, int]:
+    """Placement origin (the rotation pivot) that puts a width x length footprint's north-west (min x, min z)
+    corner at (corner_x, corner_z) after rotation. Inverse of footprint()'s min corner."""
+    min_x, min_z, _, _ = footprint(0, 0, width, length, rotation)
+    return corner_x - min_x, corner_z - min_z
+
+
 def local_grid(world_grid: list[list[int | None]], min_x: int, min_z: int, x0: int, z0: int,
                width: int, length: int, rotation: str, reference_y: int) -> list[list[int | None]]:
     """Re-index a survey grid ([x - min_x][z - min_z] world walking Y) as [lx][lz] relative heights."""
@@ -61,3 +71,34 @@ def median(values: list[int]) -> int:
     """Lower median, like the survey's."""
     ordered = sorted(values)
     return ordered[(len(ordered) - 1) // 2]
+
+
+def anchored_origin(x: int, z: int, rotation: str, anchor: str | None, nbt: bytes) -> tuple[int, int, dict | None]:
+    """Resolve a placement's x/z to the origin the mod places at.
+
+    anchor "origin" (default): x/z already are the origin (the rotation pivot); returns (x, z, None).
+    anchor "corner": x/z are the north-west (min x, min z) corner of the rotated footprint; the origin is
+    worked out from the structure's size in `nbt`. Returns (origin_x, origin_z, info) where info records the
+    corner, origin and footprint. Raises ValueError (incl. NbtSizeError) on a bad anchor or unreadable NBT.
+    """
+    from .nbt_size import structure_size
+
+    anchor = (anchor or "origin").lower()
+    if anchor not in ANCHORS:
+        raise ValueError(f"anchor must be one of {', '.join(ANCHORS)}.")
+    if anchor == "origin":
+        return x, z, None
+    width, _, length = structure_size(nbt)
+    ox, oz = origin_for_corner(x, z, width, length, rotation)
+    min_x, min_z, max_x, max_z = footprint(ox, oz, width, length, rotation)
+    return ox, oz, {"anchor": "corner", "corner": {"x": x, "z": z}, "origin": {"x": ox, "z": oz},
+                    "footprint": {"min_x": min_x, "min_z": min_z, "max_x": max_x, "max_z": max_z}}
+
+
+def anchor_text(info: dict | None) -> str:
+    """One sentence saying where a corner anchor put the origin; empty for the default anchor."""
+    if not info:
+        return ""
+    c, o, f = info["corner"], info["origin"], info["footprint"]
+    return (f"Corner anchor: footprint x {f['min_x']}..{f['max_x']}, z {f['min_z']}..{f['max_z']} "
+            f"(north-west corner {c['x']}, {c['z']}); origin x={o['x']}, z={o['z']}.")
