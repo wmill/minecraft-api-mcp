@@ -88,6 +88,38 @@ def overlap_lines(result: dict) -> list[str]:
     return lines
 
 
+def _short(block: str | None) -> str:
+    return (block or "?").removeprefix("minecraft:")
+
+
+def conflict_lines(body: dict, indent: str = "- ") -> list[str]:
+    """Later builds a restore would erase blocks of (undo/redo/revise 409 bodies and revision dry runs)."""
+    lines = []
+    builds = body.get("builds") or []
+    for build in builds:
+        who = _build_name(build)
+        if build.get("basis") == "blocks":
+            samples = build.get("samples") or []
+            shown = "; ".join(f"{_short(e.get('block'))} at ({e.get('x')}, {e.get('y')}, {e.get('z')}) "
+                              f"-> {_short(e.get('restored'))}" for e in samples[:5])
+            more = (build.get("erased_blocks") or 0) - min(len(samples), 5)
+            if more > 0:
+                shown += f"; +{more} more"
+            lines.append(f"{indent}{who}: would lose {build.get('erased_blocks')} block(s): {shown}")
+        elif build.get("basis") == "bounding_box":
+            lines.append(f"{indent}{who}: no saved template, so judged by bounding box (may lose blocks)")
+        else:
+            lines.append(f"{indent}overlapping later build {who} ({build.get('status')})")
+    extra = (body.get("total") or 0) - len(builds)
+    if extra > 0:
+        lines.append(f"{indent}+{extra} more build(s)")
+    unaffected = body.get("unaffected") or []
+    if body.get("unaffected_total"):
+        lines.append(f"Overlapping but losing no blocks (not a conflict): {body['unaffected_total']} "
+                     f"({', '.join(_build_name(b) for b in unaffected)})")
+    return lines
+
+
 def format_dry_run(result: dict) -> str:
     """Compact summary of a placement dry run (no world change)."""
     o = result.get("overwrite") or {}
@@ -124,9 +156,12 @@ def format_dry_run(result: dict) -> str:
                          f"{current.get('replaced', 0)} change, {current.get('placed_into_air', 0)} fill air.")
         conflicts = revision.get("conflicts") or {}
         if conflicts.get("total"):
-            names = ", ".join(f"{b.get('build_id')} ({b.get('name')})" for b in conflicts.get("builds", []))
-            lines.append(f"Later builds overlapping it would be erased: {conflicts['total']} ({names})."
-                         + (" The revision will be refused unless force=true." if conflicts.get("blocking") else ""))
+            lines.append(f"Clearing it would erase blocks of {conflicts['total']} later build(s)"
+                         + (f" ({conflicts['erased_blocks']} blocks known)" if conflicts.get("erased_blocks") else "")
+                         + (". The revision will be refused unless force=true:" if conflicts.get("blocking") else ":"))
+            lines.extend(conflict_lines(conflicts, "  - "))
+        elif conflicts.get("unaffected_total"):
+            lines.extend(conflict_lines(conflicts, "  - "))
     return "\n".join(lines)
 
 

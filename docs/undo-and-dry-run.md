@@ -77,9 +77,18 @@ the caller's optional area lock:
   including edits made before undo, and sets the same build to `COMPLETED`.
   Redo saves the current region for another undo. A duplicate undo or redo returns
   409. Responses include `undo_available` and `redo_available` for the next action.
-- **Conflicts.** If later, unreverted recorded builds overlap the cuboid, undo/redo
-  returns 409 `undo_conflict` / `redo_conflict` and lists up to five of them. Restoring would erase them.
-  `force: true` restores anyway.
+- **Conflicts.** Later, unreverted recorded builds whose task boxes overlap the cuboid
+  are checked block by block (`RestoreConflicts`): a build conflicts only if the restore
+  would erase blocks of it that are still standing, i.e. cells where its saved template
+  has a non-air block, the world still shows that block id, and the snapshot being
+  restored has a different one. Builds without a saved template (task-queue builds,
+  terrain smoothing, placements from before templates were saved) are judged by
+  bounding box and listed with `basis: "bounding_box"`; so are all of them when a chunk
+  in the cuboid is unloaded. Undo/redo returns 409 `undo_conflict` / `redo_conflict`
+  with `total`, `builds` (up to 20, each with `basis`, `erased_blocks` and up to 10
+  `samples` of `{x, y, z, block, restored}`), `erased_blocks`, and `unaffected` /
+  `unaffected_total` for overlapping builds that lose nothing. `force: true` restores
+  anyway; the response reports `overwrote_later_builds` and `erased_later_blocks`.
 - **Locks.** Both tools accept `lock_id`; HTTP uses `X-Area-Lock-Id`. Force does
   not bypass reservations. Capture, restore and status persistence run serially
   on the server thread under the area lock.
@@ -186,8 +195,10 @@ The new build records `parent_build_id` and `restore_bounds` (the union), and th
 build becomes `SUPERSEDED` in the same transaction. Undoing the revision restores
 the union to step 1 and returns the parent to `COMPLETED`. Redoing it supersedes the
 parent again. A superseded build cannot be undone, redone or revised; act on its
-active revision. Later builds overlapping the old cuboid give 409
-`revision_conflict` unless `force`. The old build needs its terrain snapshot, and
+active revision. Clearing the old build is checked the same way as undo: later
+builds that would lose blocks when the old cuboid goes back to its saved terrain give
+409 `revision_conflict` (same fields as `undo_conflict`) unless `force`, and the dry
+run lists them under `revision.conflicts`. The old build needs its terrain snapshot, and
 the union must fit `BUILD_SNAPSHOT_MAX_VOLUME`. Edits made after placement are
 overwritten, so use `verify_build` first.
 

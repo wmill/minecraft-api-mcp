@@ -1831,7 +1831,7 @@ TOOL_UNDO_BUILD = Tool(
             "build_ids": BUILD_IDS_SCHEMA,
             "force": {
                 "type": "boolean",
-                "description": "Restore even if later builds overlap (they will be partly erased)",
+                "description": "Restore even if it would erase blocks of later builds (the 409 lists which builds and blocks)",
                 "default": False
             }
         },
@@ -1904,8 +1904,9 @@ TOOL_REVISE_BUILD = Tool(
         "locked step clears the old structure back to the terrain saved before it was placed and places the new one "
         "at the same position and rotation (override with x/y/z/rotation). The old build becomes SUPERSEDED and the "
         "revision is a new build; undo_build on the revision brings the old version back. Use get_build_source to see "
-        "the current script and dry_run=true to preview. Fails with revision_conflict when later builds overlap the "
-        "old structure (pass force=true only if erasing them is intended). Edits made in the area after placement "
+        "the current script and dry_run=true to preview. Fails with revision_conflict when clearing the old "
+        "structure would erase blocks of later builds; the error and the dry run list each build's lost blocks "
+        "(pass force=true only if erasing them is intended). Edits made in the area after placement "
         "are overwritten; check with verify_build."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False),
@@ -1927,7 +1928,7 @@ TOOL_REVISE_BUILD = Tool(
             "dry_run": {"type": "boolean", "default": False,
                         "description": "Compile and report what the revision would change without touching the world."},
             "force": {"type": "boolean", "default": False,
-                      "description": "Revise even though later overlapping builds would be erased."},
+                      "description": "Revise even though blocks of later builds would be erased."},
             "include_preview": {"type": "boolean", "default": False,
                                 "description": "Starlark: attach a small iso render of the revised structure."},
         },

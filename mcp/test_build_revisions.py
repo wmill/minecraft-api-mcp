@@ -308,9 +308,16 @@ async def test_place_schematic_records_provenance(clients, monkeypatch):
 def test_dry_run_text_flags_blocking_conflicts():
     text = format_dry_run({"overwrite": {}, "bounds": {}, "revision": {
         "replaces_build_id": "b1", "cleared_bounds": {}, "conflicts": {
-            "total": 1, "blocking": True, "builds": [{"build_id": "b7", "name": "well"}]}}})
-    assert "Later builds overlapping it would be erased: 1 (b7 (well))" in text
+            "total": 2, "blocking": True, "erased_blocks": 12, "unaffected_total": 1,
+            "unaffected": [{"build_id": "b9", "name": "fence", "basis": "blocks", "erased_blocks": 0}],
+            "builds": [{"build_id": "b7", "name": "well", "basis": "blocks", "erased_blocks": 12, "samples": [
+                {"x": 1, "y": 64, "z": 2, "block": "minecraft:dirt_path", "restored": "minecraft:grass_block"}]},
+                {"build_id": "b8", "name": "queued", "basis": "bounding_box"}]}}})
+    assert "Clearing it would erase blocks of 2 later build(s) (12 blocks known)" in text
     assert "refused unless force=true" in text
+    assert "b7 (well): would lose 12 block(s): dirt_path at (1, 64, 2) -> grass_block; +11 more" in text
+    assert "b8 (queued): no saved template, so judged by bounding box" in text
+    assert "losing no blocks (not a conflict): 1 (b9 (fence))" in text
 
 
 

@@ -13,6 +13,7 @@ import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.arealock.AreaLockException;
 import ca.waltermiller.mcpapi.snapshot.OverwriteTally;
 import ca.waltermiller.mcpapi.snapshot.RegionSnapshot;
+import ca.waltermiller.mcpapi.snapshot.RestoreConflicts;
 import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import ca.waltermiller.mcpapi.survey.SurveyOccupancy;
 import io.javalin.Javalin;
@@ -243,7 +244,7 @@ public class NBTStructureEndpoint extends APIEndpoint {
                 try {
                     // Checked on the server thread, which also serializes undo/redo of the replaced build.
                     Revision revision = replacesId == null ? null : prepareRevision(replacesId, worldKey, bounds);
-                    if (revision != null && !revision.conflicts().isEmpty() && !force) {
+                    if (revision != null && revision.conflicts().blocking() && !force) {
                         future.complete(revisionConflict(revision));
                         return;
                     }
@@ -294,7 +295,8 @@ public class NBTStructureEndpoint extends APIEndpoint {
                             revised.put("replaces_build_id", replacesId.toString());
                             revised.put("cleared_bounds", revision.baseBounds());
                             revised.put("bounds", writeBounds);
-                            revised.put("overwrote_later_builds", revision.conflicts().size());
+                            revised.put("overwrote_later_builds", revision.conflicts().conflicts().size());
+                            revised.put("erased_later_blocks", revision.conflicts().erasedBlocks());
                             response.put("revision", revised);
                         }
 
@@ -453,10 +455,10 @@ public class NBTStructureEndpoint extends APIEndpoint {
 
     /**
      * The build a revision replaces: its recorded cuboid, the terrain to restore there before placing
-     * the new structure, and later builds that clearing it would erase.
+     * the new structure, and later builds that clearing it would erase (checked block by block).
      */
     private record Revision(UUID parentId, Build parent, AreaBounds baseBounds, AreaBounds union, NbtCompound base,
-                            List<Build> conflicts) {}
+                            RestoreConflicts.Report conflicts) {}
 
     private Revision prepareRevision(UUID parentId, RegistryKey<World> worldKey, AreaBounds newBounds) throws Exception {
         BuildService.NbtPlacement placement = buildService.getRevisablePlacement(parentId)
@@ -481,7 +483,8 @@ public class NBTStructureEndpoint extends APIEndpoint {
             throw new IllegalArgumentException("Revision area " + SnapshotStore.volume(union) + " blocks exceeds the undo snapshot limit of "
                 + snapshots.maxVolume() + "; a revision must be undoable");
         }
-        List<Build> conflicts = buildService.findLaterOverlappingBuilds(parent, box(baseBounds));
+        RestoreConflicts.Report conflicts = RestoreConflictCheck.check(buildService, snapshots, server.getWorld(worldKey),
+            parent, baseBounds, base);
         return new Revision(parentId, parent, baseBounds, union, base, conflicts);
     }
 
@@ -489,17 +492,11 @@ public class NBTStructureEndpoint extends APIEndpoint {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("success", false);
         body.put("code", "revision_conflict");
-        body.put("error", "Later builds overlap build " + revision.parentId() + " and would be erased when it is cleared; "
-            + "pass force=true to revise anyway");
-        body.put("total", revision.conflicts().size());
-        body.put("builds", conflictList(revision.conflicts()));
+        body.put("error", "Clearing build " + revision.parentId() + " back to its saved terrain would erase blocks of "
+            + revision.conflicts().conflicts().size() + " later build(s); pass force=true to revise anyway");
+        body.putAll(revision.conflicts().fields());
         body.put("http_status", 409);
         return body;
-    }
-
-    private static List<Map<String, Object>> conflictList(List<Build> conflicts) {
-        return conflicts.stream().limit(5).map(b -> Map.<String, Object>of(
-            "build_id", b.getId().toString(), "name", b.getName(), "status", b.getStatus().name())).toList();
     }
 
     private static BoundingBox box(AreaBounds b) {
@@ -578,8 +575,9 @@ public class NBTStructureEndpoint extends APIEndpoint {
                     revised.put("bounds", bounds);
                     // How the new structure differs from what stands there now (mostly the old build).
                     revised.put("vs_current", RegionSnapshot.scan(world, nbt, pos, placementData));
-                    revised.put("conflicts", Map.of("total", revision.conflicts().size(),
-                        "builds", conflictList(revision.conflicts()), "blocking", !force && !revision.conflicts().isEmpty()));
+                    Map<String, Object> conflicts = new LinkedHashMap<>(revision.conflicts().fields());
+                    conflicts.put("blocking", !force && revision.conflicts().blocking());
+                    revised.put("conflicts", conflicts);
                     response.put("revision", revised);
                 }
                 response.put("lock_check", lockCheck);

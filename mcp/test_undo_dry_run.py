@@ -146,7 +146,7 @@ async def test_starlark_dry_run_outcome(monkeypatch):
 
 @pytest.mark.parametrize("status,payload,expected", [
     (409, {"success": False, "code": "undo_conflict", "error": "Later builds overlap",
-           "builds": [{"build_id": "b2", "name": "cottage", "status": "COMPLETED"}]}, "b2: cottage"),
+           "builds": [{"build_id": "b2", "name": "cottage", "status": "COMPLETED"}]}, "b2 (cottage)"),
     (400, {"error": "No undo snapshot exists for this build"}, "No undo snapshot"),
 ])
 async def test_undo_handler_surfaces_errors(status, payload, expected):
