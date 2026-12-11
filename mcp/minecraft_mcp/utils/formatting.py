@@ -48,6 +48,46 @@ def undo_hint(result: dict) -> str:
     return ""
 
 
+def _listed(group: dict, describe) -> str:
+    """'N (a, b, c)' with '+M more' when the entry list is shorter than the total."""
+    entries = group.get("entries") or []
+    names = ", ".join(describe(e) for e in entries)
+    more = (group.get("total") or 0) - len(entries)
+    if more > 0:
+        names += f", +{more} more"
+    return f"{group.get('total')} ({names})"
+
+
+def _build_name(entry: dict) -> str:
+    name = entry.get("name") or ""
+    return f"{entry.get('build_id', '?')} ({name})" if name else str(entry.get("build_id", "?"))
+
+
+def overlap_lines(result: dict) -> list[str]:
+    """Own reservation, other reservations, recorded builds and smoothed terrain from a dry run."""
+    lines = []
+    own = result.get("own_reservation")
+    if own:
+        if own.get("status") == "active":
+            lines.append(f"Your reservation '{own.get('label')}' is not counted as an overlap.")
+        else:
+            lines.append("Your lock_id is unknown or expired.")
+    reservations = result.get("reservations") or {}
+    if reservations.get("total"):
+        label = "Overlapping other reservations" if own else "Overlapping reservations"
+        lines.append(f"{label}: {_listed(reservations, lambda e: e.get('label') or '?')}.")
+    builds = result.get("builds") or {}
+    if builds.get("status") == "unavailable":
+        lines.append("Overlapping recorded builds: unavailable.")
+    elif builds.get("total"):
+        lines.append(f"Overlapping recorded builds (bounding boxes intersect; they may share no blocks): "
+                     f"{_listed(builds, _build_name)}.")
+    terrain = builds.get("terrain") or {}
+    if terrain.get("total"):
+        lines.append(f"Terrain smoothing under it (expected, not counted above): {_listed(terrain, _build_name)}.")
+    return lines
+
+
 def format_dry_run(result: dict) -> str:
     """Compact summary of a placement dry run (no world change)."""
     o = result.get("overwrite") or {}
@@ -69,13 +109,7 @@ def format_dry_run(result: dict) -> str:
     lock = result.get("lock_check") or {}
     if lock and not lock.get("ok"):
         lines.append(f"Placement would be rejected: {lock.get('code')}: {lock.get('error')}")
-    for key, label in (("reservations", "Overlapping reservations"), ("builds", "Overlapping recorded builds")):
-        group = result.get(key) or {}
-        if group.get("status") == "unavailable":
-            lines.append(f"{label}: unavailable.")
-        elif group.get("total"):
-            names = ", ".join(e.get("label") or e.get("name") or e.get("build_id", "?") for e in group.get("entries", []))
-            lines.append(f"{label}: {group['total']} ({names}).")
+    lines.extend(overlap_lines(result))
     if result.get("undo_snapshot") is False:
         lines.append("Note: this placement is too large for an undo snapshot.")
     revision = result.get("revision")

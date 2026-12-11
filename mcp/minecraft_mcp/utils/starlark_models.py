@@ -73,6 +73,7 @@ class PlacementResult(BaseModel):
     overwrite: dict[str, Any] | None = None
     lock_check: dict[str, Any] | None = None
     reservations: dict[str, Any] | None = None
+    own_reservation: dict[str, Any] | None = None
     builds: dict[str, Any] | None = None
     # revise_build: the build this placement replaced in place, and its new status.
     revision: dict[str, Any] | None = None

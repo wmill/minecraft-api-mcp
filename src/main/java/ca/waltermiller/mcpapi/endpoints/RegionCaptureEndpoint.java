@@ -16,6 +16,7 @@ import net.minecraft.registry.Registries;
 import net.minecraft.util.BlockRotation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.world.Heightmap;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -51,6 +52,8 @@ public final class RegionCaptureEndpoint {
         byte[] capture(AreaBounds bounds) throws IOException;
         /** The capture with {@code template} overlaid as NBT placement at {@code proposal} would write it. */
         byte[] composite(AreaBounds bounds, NbtCompound template, RegionCaptureRequest.Proposal proposal) throws IOException;
+        /** The highest non-air block Y in the region's columns (any height), or {@link Integer#MIN_VALUE} if none. */
+        default int surfaceTop(AreaBounds bounds) { return Integer.MIN_VALUE; }
     }
 
     /** A resolved world: its id, build height range and block reader. */
@@ -73,6 +76,16 @@ public final class RegionCaptureEndpoint {
 
                     @Override public byte[] capture(AreaBounds bounds) throws IOException {
                         return compress(RegionSnapshot.capture(world, bounds));
+                    }
+
+                    @Override public int surfaceTop(AreaBounds bounds) {
+                        int top = Integer.MIN_VALUE;
+                        for (int x = bounds.min_x(); x <= bounds.max_x(); x++) {
+                            for (int z = bounds.min_z(); z <= bounds.max_z(); z++) {
+                                top = Math.max(top, world.getTopY(Heightmap.Type.WORLD_SURFACE, x, z) - 1);
+                            }
+                        }
+                        return top;
                     }
 
                     @Override public byte[] composite(AreaBounds bounds, NbtCompound template,
@@ -114,7 +127,8 @@ public final class RegionCaptureEndpoint {
                     requested = request.aroundBuild(area.bounds());
                 }
                 Boolean buildRemoved = removed;
-                respond(ctx, executor, resolve, maxVolume, worldName, requested, RegionReader::capture,
+                boolean autoAbove = request.buildId() != null && blank(query.get("above"));
+                respond(ctx, executor, resolve, maxVolume, worldName, requested, autoAbove, RegionReader::capture,
                     buildRemoved == null ? Map.of() : Map.of("X-Build-Removed", buildRemoved.toString()));
             } catch (RegionException e) {
                 ctx.status(e.status()).json(e.payload());
@@ -132,7 +146,7 @@ public final class RegionCaptureEndpoint {
                 });
                 var proposal = RegionCaptureRequest.proposal(form, templateSize(template));
                 var b = proposal.structure();
-                respond(ctx, executor, resolve, maxVolume, proposal.world(), proposal.region(),
+                respond(ctx, executor, resolve, maxVolume, proposal.world(), proposal.region(), blank(form.get("above")),
                     (reader, bounds) -> reader.composite(bounds, template, proposal),
                     Map.of("X-Proposed-Bounds", b.min_x() + "," + b.min_y() + "," + b.min_z() + ","
                         + b.max_x() + "," + b.max_y() + "," + b.max_z()));
@@ -142,14 +156,35 @@ public final class RegionCaptureEndpoint {
         });
     }
 
+    /** {@code bounds} with its top raised to the highest block in its columns, when that fits; otherwise unchanged. */
+    static AreaBounds raised(AreaBounds bounds, WorldRegion region, long maxVolume) {
+        int top = region.reader().surfaceTop(bounds);
+        if (top <= bounds.max_y()) return bounds;
+        int maxY = (int) Math.min(Math.min((long) top, (long) bounds.max_y() + RegionCaptureRequest.MAX_PADDING),
+            region.topYInclusive());
+        var raised = new AreaBounds(bounds.min_x(), bounds.min_y(), bounds.min_z(), bounds.max_x(), maxY, bounds.max_z());
+        try {
+            RegionCaptureRequest.checkVolume(raised, maxVolume);
+            return raised;
+        } catch (RegionException tooLarge) {
+            return bounds;
+        }
+    }
+
     @FunctionalInterface
     private interface Read {
         byte[] read(RegionReader reader, AreaBounds bounds) throws IOException;
     }
 
-    /** Captures {@code target} (clamped to the world's height) on the server thread and sends it as NBT. */
+    private static boolean blank(String value) { return value == null || value.isBlank(); }
+
+    /**
+     * Captures {@code target} (clamped to the world's height) on the server thread and sends it as NBT. With
+     * {@code autoAbove} (no explicit {@code above}) the top is raised, by at most {@link RegionCaptureRequest#MAX_PADDING}
+     * and within the volume cap, to the highest block in the region's columns, so neighbouring roofs are not cut off.
+     */
     private static void respond(io.javalin.http.Context ctx, Executor executor, Function<String, WorldRegion> resolve,
-                                long maxVolume, String targetWorld, AreaBounds target, Read read,
+                                long maxVolume, String targetWorld, AreaBounds target, boolean autoAbove, Read read,
                                 Map<String, String> headers) throws Exception {
         CompletableFuture<Capture> future = new CompletableFuture<>();
         executor.execute(() -> {
@@ -163,6 +198,7 @@ public final class RegionCaptureEndpoint {
                     future.completeExceptionally(new MissingChunks(missing));
                     return;
                 }
+                if (autoAbove) bounds = raised(bounds, region, maxVolume);
                 future.complete(new Capture(region.world(), bounds, read.read(region.reader(), bounds)));
             } catch (Throwable e) { future.completeExceptionally(e); }
         });

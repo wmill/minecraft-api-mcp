@@ -68,11 +68,20 @@ class ReservationOverlaps(BaseModel):
     entries: list[Reservation]
 
 
+class TerrainOverlaps(BaseModel):
+    status: Literal["available"]
+    total: int
+    truncated: bool
+    entries: list[Build]
+
+
 class BuildOverlaps(BaseModel):
     status: Literal["available", "unavailable"]
     total: int | None
     truncated: bool
     entries: list[Build]
+    # Terrain-smoothing builds, left out of total: grading under a footprint is expected.
+    terrain: TerrainOverlaps | None = None
 
 
 class SurveyResult(BaseModel):

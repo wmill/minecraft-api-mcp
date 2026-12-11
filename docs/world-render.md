@@ -45,7 +45,10 @@ MCP render_region(proposed={artifact_id|schematic_id, x, y, z, rotation})
 
 - `build_id`: the build's recorded bounds (the union of its task coordinates, the same lookup `check_access`
   uses) widened by `margin` (default 6) on each horizontal side, `below` (default 3) under its lowest block
-  and `above` (default 4) over its highest. The small `below` keeps a deep slab of ground from dominating the
+  and `above` over its highest. When `above` is omitted it is 4, then the top is raised to the highest block
+  in the region's columns (`WORLD_SURFACE` heightmap; by at most 32 more and only if the volume still fits) so
+  a neighbour's roof inside the margin is not sliced off. An explicit `above` is used as given. The same applies
+  to `proposed`. The small `below` keeps a deep slab of ground from dominating the
   image. Undone or superseded builds still render; the response says so (`X-Build-Removed: true`), because
   the image shows what is there now.
 - A cuboid: `x1,y1,z1,x2,y2,z2`, inclusive, normalized if reversed.

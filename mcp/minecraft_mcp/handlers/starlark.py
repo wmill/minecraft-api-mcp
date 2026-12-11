@@ -203,7 +203,7 @@ async def _place(api_client: MinecraftAPIClient, client: StarlarkServiceClient,
                         artifact_id=artifact_id, placement=outcome)
     if placement.dry_run:
         outcome.update(status="dry_run", **{key: result.get(key) for key in
-                                            ("overwrite", "lock_check", "reservations", "builds", "revision")})
+                                            ("overwrite", "lock_check", "reservations", "own_reservation", "builds", "revision")})
         return _response({"ok": True, "artifact_id": artifact_id, "placement": outcome},
                          f"Dry run of {artifact_id} at ({position['x']}, {position['y']}, {position['z']}).{anchor_note}\n"
                          + format_dry_run(result))

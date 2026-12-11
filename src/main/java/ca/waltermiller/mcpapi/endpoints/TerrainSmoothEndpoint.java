@@ -302,7 +302,8 @@ public final class TerrainSmoothEndpoint {
             lockCheck.put("ok", false);
         }
         body.put("lock_check", lockCheck);
-        body.put("reservations", SurveyOccupancy.reservations(locks, world, bounds));
+        body.put("reservations", SurveyOccupancy.reservations(locks, world, bounds, lockId));
+        if (lockId != null) body.put("own_reservation", SurveyOccupancy.ownReservation(locks, world, bounds, lockId));
         if (occupancy != null) body.put("builds", occupancy.builds(world, bounds));
         body.put("undo_snapshot", snapshots != null && snapshots.fits(bounds));
 
