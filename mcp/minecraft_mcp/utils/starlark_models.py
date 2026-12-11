@@ -13,6 +13,11 @@ class Placement(BaseModel):
     z: int
     world: str = "minecraft:overworld"
     rotation: Literal["NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"] = "NONE"
+    anchor: Literal["origin", "corner"] = Field(default="origin", description=(
+        "What x/z name. 'origin' (default): the structure's local (0, 0), which is also the rotation pivot, so "
+        "a rotated build extends west and/or north of x/z. 'corner': the north-west (min x, min z) corner of the "
+        "footprint after rotation, as find_plot and survey_site report areas; the origin is worked out from the "
+        "structure's size."))
     include_entities: bool = True
     apply_y_offset: bool = True
     dry_run: bool = Field(default=False, description="Report what placement would overwrite without changing the world.")
@@ -57,6 +62,8 @@ class PlacementResult(BaseModel):
     position: dict[str, int]
     world: str
     rotation: str
+    # anchor="corner": the requested corner, the resolved origin and the footprint.
+    anchor: dict[str, Any] | None = None
     build_id: str | None = None
     undo_available: bool | None = None
     undo_unavailable_reason: str | None = None

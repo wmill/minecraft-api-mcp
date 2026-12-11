@@ -77,6 +77,13 @@ Similarly positive Z is south.
 The facing attribute generally means something attached to the wall needs to be placed facing the wall. 
 Also something attached to the wall needs to be placed in the block next to the wall with the correct facing value.
 
+Rotated structure placement (place_starlark_structure, place_schematic, place_many, render_region proposed):
+By default x/z is the structure's local (0, 0), which is also the rotation pivot. NONE extends east/south of it;
+CLOCKWISE_90 extends west and south; CLOCKWISE_180 west and north; COUNTERCLOCKWISE_90 east and north.
+Pass anchor="corner" to give the north-west (min x, min z) corner of the rotated footprint instead, like a
+survey or plot bounds; the origin is worked out from the structure's size. find_plot's placement is already
+an origin, so pass it with the default anchor.
+
 Concurrent building:
 Read the player's location once, then acquire_area_lock for a fixed cuboid before planning.
 Use inclusive bounds and include all clearance, foundations, supports, and rotated structure offsets.

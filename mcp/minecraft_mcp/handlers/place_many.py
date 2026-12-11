@@ -59,6 +59,9 @@ def _describe(item: dict[str, Any]) -> str:
         if item.get("requested") and item["requested"]["y"] != p["y"]:
             where += f" (requested y={item['requested']['y']})"
         where += f", {item['rotation']}"
+        if item.get("anchor"):
+            c = item["anchor"]["corner"]
+            where += f", north-west corner ({c['x']}, {c['z']})"
     return f"{name} ({source}){where}"
 
 
@@ -96,6 +99,8 @@ async def handle_place_many(api_client: MinecraftAPIClient, placements: list[dic
             item.update(kind=plan["kind"], id=plan["id"], rotation=plan["rotation"],
                         requested={k: plan[k] for k in ("x", "y", "z")},
                         position={"x": plan["x"], "y": plan["place_y"], "z": plan["z"]})
+            if plan.get("anchor"):
+                item["anchor"] = plan["anchor"]
         items.append(item)
         plans.append(plan)
 

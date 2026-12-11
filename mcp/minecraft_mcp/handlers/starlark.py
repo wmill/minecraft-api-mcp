@@ -144,6 +144,18 @@ async def _place(api_client: MinecraftAPIClient, client: StarlarkServiceClient,
         return pending_result(pending)
     except Exception as exc:
         return _service_error(exc, artifact_id=artifact_id, placement=outcome)
+    try:
+        origin_x, origin_z, anchor = terrain.anchored_origin(placement.x, placement.z, placement.rotation,
+                                                             placement.anchor, nbt)
+    except ValueError as exc:
+        return _failure("invalid_structure", f"Can't read the artifact's size for anchor='corner': {exc}",
+                        artifact_id=artifact_id, placement=outcome)
+    if anchor:
+        # The origin is what the mod places at and what is recorded, so revise_build keeps the position.
+        requested = {**requested, "x": origin_x, "z": origin_z}
+        position.update(x=origin_x, z=origin_z)
+        outcome["anchor"] = anchor
+    anchor_note = f" {terrain.anchor_text(anchor)}" if anchor else ""
     provenance = None
     if not placement.dry_run:
         if source is None:
@@ -193,7 +205,7 @@ async def _place(api_client: MinecraftAPIClient, client: StarlarkServiceClient,
         outcome.update(status="dry_run", **{key: result.get(key) for key in
                                             ("overwrite", "lock_check", "reservations", "builds", "revision")})
         return _response({"ok": True, "artifact_id": artifact_id, "placement": outcome},
-                         f"Dry run of {artifact_id} at ({position['x']}, {position['y']}, {position['z']}).\n"
+                         f"Dry run of {artifact_id} at ({position['x']}, {position['y']}, {position['z']}).{anchor_note}\n"
                          + format_dry_run(result))
     outcome.update(status="placed", build_id=result.get("build_id"),
                    undo_available=result.get("undo_available"),
@@ -204,7 +216,7 @@ async def _place(api_client: MinecraftAPIClient, client: StarlarkServiceClient,
               if result.get("stages_placed") else "")
     return _response({"ok": True, "artifact_id": artifact_id, "placement": outcome},
                      f"Placed {artifact_id} at ({position['x']}, {position['y']}, {position['z']}) "
-                     f"in {placement.world}, rotation {placement.rotation}.{staged}"
+                     f"in {placement.world}, rotation {placement.rotation}.{anchor_note}{staged}"
                      + (f" Build ID: {result['build_id']}" if result.get("build_id") else "")
                      + (f" {revision_text(result)}" if result.get("revision") else
                         f" {undo_hint(result)}" if undo_hint(result) else "")
@@ -266,6 +278,10 @@ async def _ground_prop(api_client: MinecraftAPIClient, client: StarlarkServiceCl
     if spec.prop in props:
         raise GroundError(_failure("invalid_request", f"props already has '{spec.prop}'; ground would replace it.",
                                    "Drop it from props, or pick another ground.prop."))
+    corner = target is not None and target.anchor == "corner"
+    if corner and (spec.x is not None or spec.z is not None):
+        raise GroundError(_failure("invalid_request", "ground.x/z name the build's local origin, but placement.anchor "
+                                   "is 'corner'.", "Omit ground.x and ground.z; they follow the placement."))
     resolved_values = {}
     for name, default in (("x", None), ("z", None), ("y", None), ("world", "minecraft:overworld"), ("rotation", "NONE")):
         given, placed = getattr(spec, name), getattr(target, name) if target is not None else None
@@ -298,6 +314,8 @@ async def _ground_prop(api_client: MinecraftAPIClient, client: StarlarkServiceCl
         raise GroundError(_failure("invalid_request", f"ground footprint {width}x{length} exceeds {GROUND_MAX_COLUMNS} columns.",
                                    "Split the build, or pass ground.width/length for the part that follows the terrain."))
     rotation, world = resolved_values["rotation"], resolved_values["world"]
+    if corner:
+        x0, z0 = terrain.origin_for_corner(x0, z0, width, length, rotation)
     min_x, min_z, max_x, max_z = terrain.footprint(x0, z0, width, length, rotation)
     try:
         survey = await api_client.survey_site(min_x, min_z, max_x, max_z, world, include_grid=True)
@@ -401,10 +419,10 @@ async def handle_build_starlark_structure(
 async def handle_place_starlark_structure(
     api_client: MinecraftAPIClient, artifact_id: str, x: int, y: int, z: int,
     world: str | None = None, rotation: str = "NONE", include_entities: bool = True,
-    apply_y_offset: bool = True, dry_run: bool = False, **arguments,
+    apply_y_offset: bool = True, dry_run: bool = False, anchor: str = "origin", **arguments,
 ) -> CallToolResult:
     try:
-        target = Placement(x=x, y=y, z=z, world=world or "minecraft:overworld", rotation=rotation,
+        target = Placement(x=x, y=y, z=z, world=world or "minecraft:overworld", rotation=rotation, anchor=anchor,
                            include_entities=include_entities, apply_y_offset=apply_y_offset, dry_run=dry_run)
     except ValidationError as exc:
         return _failure("invalid_request", str(exc), artifact_id=artifact_id)

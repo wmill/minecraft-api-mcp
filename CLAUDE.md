@@ -300,7 +300,8 @@ DB_PASSWORD=your_password
   - `formatting.py` - Response formatting helpers
   - `helpers.py` - General helper utilities
   - `starlark_diagnostics.py`, `starlark_models.py` - Starlark diagnostic formatting and structured result/placement/ground models
-  - `ground.py` - local↔world column mapping for rotated placements (same pivot as the mod's `PlacementBounds.structure`) and survey-grid re-indexing for the Starlark `ground` prop
+  - `ground.py` - local↔world column mapping for rotated placements (same pivot as the mod's `PlacementBounds.structure`), `anchor="corner"` resolution (north-west footprint corner → placement origin) and survey-grid re-indexing for the Starlark `ground` prop
+  - `nbt_size.py` - reads a structure NBT's `size` (gzipped or raw) without loading its blocks, for the corner anchor
   - `survey_models.py` - Structured output model for `survey_site`
   - `access_models.py` - Structured output model for `check_access`
 
@@ -514,6 +515,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - `test_check_access.py` - `check_access` registration, summary text and errors
 - `test_render_region.py` - `render_region` capture→upload→image orchestration, world→local cuts, error hints, client HTTP contract, `proposed` placement previews (offsets, validation, composite client)
 - `test_place_many.py` - `place_many` registration, check-then-place ordering, offsets and provenance, dry run, batch overlaps, all problems reported with nothing placed, stop at first failure, unknown/pending outcomes, staged artifacts
+- `test_placement_anchor.py` - `anchor="corner"`: NBT size reader, corner→origin for every rotation, place_starlark_structure/place_schematic/place_many/render_region proposed and `ground` with a corner anchor, recorded origin
 - `test_group_undo.py` - `undo_build`/`redo_build` with `build_ids`: check-all-then-restore ordering, refused groups, stop at first failure with `reverse_order`, unknown/pending outcomes, argument validation
 - `test_teleport_player.py` - `teleport_player` handler
 - `test_spawn_entity.py` - `spawn_entity` options schema, passenger payload conversion, tree summary and 400 messages

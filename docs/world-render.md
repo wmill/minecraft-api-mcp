@@ -30,7 +30,7 @@ MCP render_region(proposed={artifact_id|schematic_id, x, y, z, rotation})
 - x/y/z/rotation mean what they mean for `place_starlark_structure` / `place_schematic`: the artifact's
   `y_offset` or the schematic's ground offset is applied unless `apply_offset=false`, so the preview shows exactly
   what that call would build. The result text gives the world bounds the structure would occupy
-  (`X-Proposed-Bounds`).
+  (`X-Proposed-Bounds`). `anchor: "corner"` works as on the place tools (see `docs/site-survey.md`).
 - The overlay follows NBT placement: same pivot and rotation as `PlacementBounds.structure`, block states rotated
   (`BlockState.rotate`), air in the structure replaces terrain and neighbours, structure voids leave them, first
   palette only. The structure is data-fixed through the template manager first, like a real placement. The pure

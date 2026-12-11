@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from ..utils import ground
 from .schematics import _ground_level, _schematic_client
 from .starlark import _detail, _starlark_client
 
@@ -25,10 +26,11 @@ class StructureSourceError(Exception):
 
 
 async def load_structure(spec: dict[str, Any], label: str) -> dict[str, Any]:
-    """Validate `spec` (artifact_id | schematic_id, x, y, z, rotation, apply_offset) and fetch its NBT.
+    """Validate `spec` (artifact_id | schematic_id, x, y, z, rotation, anchor, apply_offset) and fetch its NBT.
 
-    Returns a plan with kind, id, nbt, filename, metadata, x/y/z (as requested), place_y, offset, rotation,
-    apply_offset and place_tool. `label` names the spec in error messages (e.g. "proposed", "placements[2]").
+    Returns a plan with kind, id, nbt, filename, metadata, x/y/z (y as requested; x/z the placement origin,
+    resolved from a corner anchor), place_y, offset, rotation, apply_offset, anchor (None, or the corner
+    info from ground.anchored_origin) and place_tool. `label` names the spec in error messages (e.g. "proposed", "placements[2]").
     Raises StructureSourceError."""
     if not isinstance(spec, dict):
         raise StructureSourceError("invalid_request", f"{label} must be an object.")
@@ -46,6 +48,9 @@ async def load_structure(spec: dict[str, Any], label: str) -> dict[str, Any]:
     if rotation not in ROTATIONS:
         raise StructureSourceError("invalid_request", f"{label}.rotation must be one of {', '.join(ROTATIONS)}.")
     apply_offset = spec.get("apply_offset", True) is not False
+    anchor = str(spec.get("anchor") or "origin").lower()
+    if anchor not in ground.ANCHORS:
+        raise StructureSourceError("invalid_request", f"{label}.anchor must be one of {', '.join(ground.ANCHORS)}.")
     plan: dict[str, Any] = {**position, "rotation": rotation, "apply_offset": apply_offset}
     if artifact_id:
         artifact_id = str(artifact_id)
@@ -85,4 +90,10 @@ async def load_structure(spec: dict[str, Any], label: str) -> dict[str, Any]:
         plan.update(kind="schematic", id=schematic_id, filename=f"{schematic_id}.nbt", offset=offset,
                     metadata=metadata, place_tool="place_schematic")
     plan["place_y"] = plan["y"] + plan["offset"]
+    try:
+        plan["x"], plan["z"], plan["anchor"] = ground.anchored_origin(
+            plan["x"], plan["z"], rotation, anchor, plan["nbt"])
+    except ValueError as exc:
+        raise StructureSourceError("invalid_structure", f"{label}: can't read the structure size for "
+                                                        f"anchor='corner': {exc}") from exc
     return plan
