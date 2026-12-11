@@ -441,8 +441,11 @@ TOOL_RENDER_REGION = Tool(
                        "description": "With build_id or proposed: blocks of surroundings on each horizontal side"},
             "below": {"type": "integer", "minimum": 0, "maximum": 32, "default": 3,
                       "description": "With build_id or proposed: blocks of ground under the build's lowest block"},
-            "above": {"type": "integer", "minimum": 0, "maximum": 32, "default": 4,
-                      "description": "With build_id or proposed: blocks of air over the build's highest block"},
+            "above": {"type": "integer", "minimum": 0, "maximum": 32,
+                      "description": ("With build_id or proposed: blocks over the build's highest block. When "
+                                      "omitted: 4, raised (by up to 32 more, within the volume cap) to the highest "
+                                      "block in the region's columns so neighbouring roofs are not cut off. Pass it "
+                                      "to fix the top")},
             "view": {
                 "type": "string",
                 "enum": ["sheet", "iso", "top", "north", "south", "east", "west", "section", "floors"],

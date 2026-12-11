@@ -583,7 +583,9 @@ public class NBTStructureEndpoint extends APIEndpoint {
                     response.put("revision", revised);
                 }
                 response.put("lock_check", lockCheck);
-                response.put("reservations", SurveyOccupancy.reservations(locks, worldId, bounds));
+                // The caller's own reservation is reported apart, not as an overlap.
+                response.put("reservations", SurveyOccupancy.reservations(locks, worldId, bounds, lockId));
+                if (lockId != null) response.put("own_reservation", SurveyOccupancy.ownReservation(locks, worldId, bounds, lockId));
                 response.put("undo_snapshot", snapshots != null && snapshots.fits(bounds));
                 future.complete(response);
             } catch (Exception e) {

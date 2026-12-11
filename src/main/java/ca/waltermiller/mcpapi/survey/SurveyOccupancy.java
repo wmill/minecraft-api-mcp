@@ -3,6 +3,9 @@ package ca.waltermiller.mcpapi.survey;
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.buildtask.model.BoundingBox;
+import ca.waltermiller.mcpapi.buildtask.model.Build;
+import ca.waltermiller.mcpapi.buildtask.model.TaskType;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import ca.waltermiller.mcpapi.buildtask.model.BuildStatus;
 import ca.waltermiller.mcpapi.buildtask.repository.BuildRepository;
 
@@ -42,7 +45,17 @@ public final class SurveyOccupancy {
         }
     }
 
-    public record Overlaps(String status, Integer total, boolean truncated, List<Map<String, Object>> entries) {}
+    /** Overlapping entries (at most {@link #ENTRY_LIMIT}); for builds, {@code terrain} counts the terrain-smoothing
+     *  builds left out of {@code total} (grading under a placement is expected, not a conflict). */
+    public record Overlaps(String status, Integer total, boolean truncated, List<Map<String, Object>> entries,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) Overlaps terrain) {
+        public Overlaps(String status, Integer total, boolean truncated, List<Map<String, Object>> entries) {
+            this(status, total, truncated, entries, null);
+        }
+    }
+
+    /** Entries listed per overlap group; {@code total} always counts all of them. */
+    public static final int ENTRY_LIMIT = 20;
 
     public static Overlaps reservations(AreaLockService locks, String world, AreaBounds bounds) {
         return reservations(locks, world, bounds, null);
@@ -51,7 +64,7 @@ public final class SurveyOccupancy {
     /** Reservations overlapping {@code bounds}, leaving out the caller's own ({@code ownLockId}). */
     public static Overlaps reservations(AreaLockService locks, String world, AreaBounds bounds, String ownLockId) {
         var matches = locks.list(world, bounds, ownLockId);
-        var entries = matches.stream().limit(5).map(row -> Map.<String, Object>of(
+        var entries = matches.stream().limit(ENTRY_LIMIT).map(row -> Map.<String, Object>of(
             "label", compact((String) row.get("label")), "bounds", row.get("bounds"), "expires_at", row.get("expires_at"))).toList();
         return new Overlaps("available", matches.size(), matches.size() > entries.size(), entries);
     }
@@ -84,20 +97,48 @@ public final class SurveyOccupancy {
         return builds(world, bounds, null);
     }
 
-    /** As {@link #builds(String, AreaBounds)}, leaving out {@code exclude} (a build being revised). */
+    /**
+     * As {@link #builds(String, AreaBounds)}, leaving out {@code exclude} (a build being revised). Builds whose
+     * overlapping tasks are all terrain smoothing are reported apart under {@code terrain}.
+     */
     public Overlaps builds(String world, AreaBounds bounds, java.util.UUID exclude) {
         var repository = builds;
         if (repository == null) return new Overlaps("unavailable", null, false, List.of());
+        var box = new BoundingBox(bounds.min_x(), bounds.min_y(), bounds.min_z(), bounds.max_x(), bounds.max_y(), bounds.max_z());
         try {
-            var matches = repository.findByLocationIntersection(world, new BoundingBox(
-                bounds.min_x(), bounds.min_y(), bounds.min_z(), bounds.max_x(), bounds.max_y(), bounds.max_z()))
+            var matches = repository.findByLocationIntersection(world, box)
                 .stream().filter(b -> !b.getStatus().removedFromWorld() && !b.getId().equals(exclude)).toList();
-            var entries = matches.stream().sorted(Comparator.comparing(b -> b.getId().toString())).limit(5)
-                .map(b -> Map.<String, Object>of("build_id", b.getId().toString(), "name", compact(b.getName()),
-                    "status", b.getStatus().name())).toList();
-            return new Overlaps("available", matches.size(), matches.size() > entries.size(), entries);
+            var terrainIds = terrainOnly(world, box);
+            var structures = matches.stream().filter(b -> !terrainIds.contains(b.getId())).toList();
+            var terrain = matches.stream().filter(b -> terrainIds.contains(b.getId())).toList();
+            return new Overlaps("available", structures.size(), structures.size() > ENTRY_LIMIT, entries(structures),
+                terrain.isEmpty() ? null
+                    : new Overlaps("available", terrain.size(), terrain.size() > ENTRY_LIMIT, entries(terrain)));
         } catch (java.sql.SQLException e) {
             return new Overlaps("unavailable", null, false, List.of());
+        }
+    }
+
+    private static List<Map<String, Object>> entries(List<Build> builds) {
+        return builds.stream().sorted(Comparator.comparing(b -> b.getId().toString())).limit(ENTRY_LIMIT)
+            .map(b -> Map.<String, Object>of("build_id", b.getId().toString(), "name", compact(b.getName()),
+                "status", b.getStatus().name())).toList();
+    }
+
+    /** Ids of builds whose tasks intersecting {@code box} are all TERRAIN_SMOOTH; empty when tasks can't be read. */
+    private java.util.Set<java.util.UUID> terrainOnly(String world, BoundingBox box) {
+        var taskRepository = tasks;
+        if (taskRepository == null) return java.util.Set.of();
+        try {
+            var kinds = new java.util.HashMap<java.util.UUID, Boolean>();
+            for (var task : taskRepository.findByLocationIntersection(world, box)) {
+                kinds.merge(task.getBuildId(), task.getTaskType() == TaskType.TERRAIN_SMOOTH, Boolean::logicalAnd);
+            }
+            var ids = new java.util.HashSet<java.util.UUID>();
+            kinds.forEach((id, terrain) -> { if (terrain) ids.add(id); });
+            return ids;
+        } catch (java.sql.SQLException | RuntimeException e) {
+            return java.util.Set.of();
         }
     }
 

@@ -95,6 +95,7 @@ class RegionCaptureEndpointTest {
                     calls.add(new Object[] {bounds, template, proposal});
                     return NBT;
                 }
+                @Override public int surfaceTop(AreaBounds bounds) { return bounds.min_x() == 50 ? 120 : 75; }
             };
             new RegionCaptureEndpoint(app, Runnable::run,
                 name -> new RegionCaptureEndpoint.WorldRegion("minecraft:overworld", -64, 319, reader), 100_000);
@@ -107,9 +108,15 @@ class RegionCaptureEndpointTest {
             // CLOCKWISE_90 of a 3x2 footprint at (10, 20) covers x 9..10, z 20..22 (PlacementBounds.structure).
             assertThat(ok.headers().firstValue("X-Proposed-Bounds")).contains("9,64,20,10,65,22");
             assertThat(ok.headers().firstValue("X-Region-Origin")).contains("3,61,14");
-            assertThat(calls.getLast()[0]).isEqualTo(new AreaBounds(3, 61, 14, 16, 69, 28));
+            // A neighbour's roof at y 75 raises the default top (65 + 4) to include it.
+            assertThat(calls.getLast()[0]).isEqualTo(new AreaBounds(3, 61, 14, 16, 75, 28));
             assertThat(((NbtCompound) calls.getLast()[1]).getListOrEmpty("size").getInt(0, 0)).isEqualTo(3);
             assertThat(((RegionCaptureRequest.Proposal) calls.getLast()[2]).rotation()).isEqualTo("CLOCKWISE_90");
+            var explicit = post(app, template, Map.of("x", "10", "y", "64", "z", "20", "rotation", "clockwise_90", "above", "4"));
+            assertThat(explicit.headers().firstValue("X-Region-Size")).contains("14,9,15");
+            // Raised by at most MAX_PADDING over the default top.
+            post(app, template, Map.of("x", "56", "y", "64", "z", "20"));
+            assertThat(((AreaBounds) calls.getLast()[0]).max_y()).isEqualTo(69 + RegionCaptureRequest.MAX_PADDING);
 
             var plain = post(app, template, Map.of("x", "0", "y", "64", "z", "0", "margin", "0", "below", "0", "above", "0"));
             assertThat(plain.headers().firstValue("X-Region-Size")).contains("3,2,2");

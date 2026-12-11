@@ -205,3 +205,18 @@ async def test_redo_success_and_conflict():
     result = await builds.handle_redo_build(api, "b1")
     assert result.isError
     assert result.structuredContent["code"] == "redo_conflict"
+
+
+def test_dry_run_overlaps_name_builds_count_extras_and_set_terrain_apart():
+    text = format_dry_run({
+        "overwrite": {}, "bounds": {}, "lock_check": {"ok": True},
+        "own_reservation": {"status": "active", "label": "village", "covers_footprint": True},
+        "reservations": {"status": "available", "total": 0, "truncated": False, "entries": []},
+        "builds": {"status": "available", "total": 3, "truncated": False,
+                   "entries": [{"build_id": "b1", "name": "NBT: slk_1.nbt"}, {"build_id": "b2", "name": "path"}],
+                   "terrain": {"status": "available", "total": 1, "truncated": False,
+                               "entries": [{"build_id": "t1", "name": "Terrain: pad"}]}}})
+    assert "Your reservation 'village' is not counted as an overlap." in text
+    assert "Overlapping reservations" not in text
+    assert "3 (b1 (NBT: slk_1.nbt), b2 (path), +1 more)" in text
+    assert "Terrain smoothing under it (expected, not counted above): 1 (t1 (Terrain: pad))" in text

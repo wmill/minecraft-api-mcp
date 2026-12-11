@@ -46,8 +46,15 @@ no chunks are loaded or generated, and the area lock is not renewed.
   neighbouring build.
 - `lock_check` runs the same lock authorization as a real placement. It reports
   `ok: false` with the error code instead of failing the request.
-- `reservations` and `builds` have the same shape as in `survey_site`. Reverted builds
-  are excluded.
+- `reservations` and `builds` have the same shape as in `survey_site`; each lists at
+  most 20 entries, `total` counts all of them and `truncated` says when some were left
+  out. Reverted and superseded builds are excluded. With a `lock_id`, your own
+  reservation is left out of `reservations` and reported as `own_reservation` (bounds,
+  `covers_footprint`), as in `survey_site`.
+- Builds whose overlapping tasks are all terrain smoothing are not counted in `builds`;
+  they are listed under `builds.terrain`, since a placement on graded ground overlaps
+  that grading by design. Overlaps are task bounding boxes, so a listed build may share
+  no blocks with the placement.
 - Unloaded chunks return 400 `unloaded_chunks` with `missing_chunks`.
 
 ## Undo and redo

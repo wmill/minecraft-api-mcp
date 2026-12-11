@@ -39,6 +39,8 @@ async def handle_survey_site(api_client: MinecraftAPIClient, x1: int, z1: int,
                 text += (f"Suggested walking-plane Y {grade.suggested_walking_y}; "
                          f"estimated cut {grade.cut_blocks}, fill {grade.fill_blocks} blocks.\n")
             builds = str(result.builds.total) if result.builds.status == "available" else "unavailable"
+            if result.builds.terrain and result.builds.terrain.total:
+                builds += f" (plus {result.builds.terrain.total} terrain smoothing)"
             others = "other reservations" if lock_id is not None else "reservations"
             text += f"Overlaps: {result.reservations.total} {others}; recorded builds: {builds}.\n"
             own = result.own_reservation
