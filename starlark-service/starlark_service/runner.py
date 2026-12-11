@@ -24,6 +24,8 @@ from starlark_to_nbt.model import BuildError, Diagnostic, Point
 from starlark_to_nbt.pipeline import build_source
 from starlark_to_nbt.serialize import write_structure_nbt
 
+from starlark_service import support
+
 # Matches starlark_to_nbt.DEFAULT_STAGE_DELAY_TICKS; kept local so older
 # compilers without staging still import.
 DEFAULT_STAGE_DELAY_TICKS = 2
@@ -150,7 +152,17 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         "ground_level": result.metadata.ground_level,
         "y_offset": result.metadata.y_offset,
         "nbt_bytes": nbt_bytes,
+        "support": _support_report(result.volume, result.metadata.ground_level),
     }
+
+
+def _support_report(volume, ground_level: int | None) -> dict[str, Any] | None:
+    """Blocks placement would drop (unsupported torches, lanterns, doors ...); None if the lint fails."""
+    try:
+        return support.lint_volume(volume, ground_level)
+    except Exception as exc:  # the lint must never fail a build
+        print(f"warning: support lint failed: {exc!r}", file=sys.stderr)
+        return None
 
 
 def main() -> None:

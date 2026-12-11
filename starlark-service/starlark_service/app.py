@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
-from . import cache, library, previews, regions
+from . import cache, library, previews, regions, support
 from .config import ServiceConfig, load_config
 from .docs import UnknownDocs, catalog_view
 from .sandbox import BuildQueueFull, Sandbox
@@ -72,6 +72,18 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
             "library_entries": len(library.list_meta(cfg.library_dir)),
         }
 
+    def with_support(identifier: str, metadata: dict[str, Any]) -> dict[str, Any]:
+        """Re-lint a cached artifact from its NBT when it predates the current support rules."""
+        if (metadata.get("support") or {}).get("version") == support.VERSION:
+            return metadata
+        try:
+            report = support.lint_nbt(cache.nbt_path(cfg.cache_dir, identifier), metadata.get("ground_level"))
+            metadata = {**metadata, "support": report}
+        except Exception:  # missing or unreadable NBT: leave the artifact as it was
+            return metadata
+        cache.store_metadata(cfg.cache_dir, identifier, metadata)
+        return metadata
+
     async def run_build(request: BuildRequest) -> dict[str, Any]:
         if len(request.source.encode("utf-8")) > cfg.max_source_bytes:
             raise HTTPException(status_code=400,
@@ -84,7 +96,7 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
         cached = cache.load_metadata(cfg.cache_dir, identifier)
         if cached is not None:
             cache.touch(cfg.cache_dir, identifier)
-            return {**cached, "cached": True}
+            return {**await asyncio.to_thread(with_support, identifier, cached), "cached": True}
 
         final_path = cache.nbt_path(cfg.cache_dir, identifier)
         final_path.parent.mkdir(parents=True, exist_ok=True)
@@ -120,6 +132,7 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
                 "nbt_bytes", "palette")},
             # Staged builds only: install stages in order and the ticks between them.
             **{key: result[key] for key in ("stages", "stage_delay_ticks") if key in result},
+            **({"support": result["support"]} if result.get("support") is not None else {}),
         }
         cache.store_source(cfg.cache_dir, identifier, request.source)
         cache.store_metadata(cfg.cache_dir, identifier, metadata)
@@ -182,6 +195,7 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
             "size": record["size"],
             **({"dropped_props": dropped} if dropped else {}),
             **({"deprecated": meta["deprecated"]} if meta.get("deprecated") else {}),
+            **({"support": result["support"]} if result.get("support") else {}),
         }
 
     @app.get("/library/search")

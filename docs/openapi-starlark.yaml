@@ -467,6 +467,54 @@ components:
         stage_delay_ticks:
           type: integer
           description: Server ticks between install stages (staged builds only; default 2)
+        support:
+          $ref: "#/components/schemas/SupportReport"
+
+    SupportReport:
+      type: object
+      description: >-
+        Blocks Minecraft would drop when the structure is placed (structure placement removes
+        torches, lanterns, doors, buttons, carpets, rails, plants, signs ... whose support is
+        missing or the wrong shape, and sand/gravel fall). An unwritten cell inside the build at
+        or above its ground level counts as air; below ground level or outside the build it is
+        unknown terrain and not checked. Also returned by POST /library when count > 0.
+      properties:
+        version:
+          type: integer
+          description: Rule version; cached artifacts linted under an older version are re-linted from their NBT
+        count:
+          type: integer
+        by_block:
+          type: object
+          additionalProperties:
+            type: integer
+        issues:
+          type: array
+          description: First 20 issues, direct failures before cascades
+          items:
+            type: object
+            properties:
+              block:
+                type: string
+              pos:
+                type: array
+                items:
+                  type: integer
+                description: Local coordinates (x, y, z) in the artifact
+              needs:
+                type: string
+              found:
+                type: string
+              support_pos:
+                type: array
+                items:
+                  type: integer
+              cascade:
+                type: boolean
+                description: Fails only because its own support drops first
+              component:
+                type: string
+                description: Component path that placed the block (absent for re-linted cached artifacts)
 
     BuildFailure:
       type: object

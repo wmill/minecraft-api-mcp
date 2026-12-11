@@ -582,3 +582,51 @@ async def test_deprecate_and_undo(clients):
     service.deprecate_library.side_effect = status_error(400, "reason is required to deprecate a library entry")
     result = await starlark.handle_deprecate_starlark_script(api, "pillar")
     assert result.isError and "reason is required" in result.content[0].text
+
+
+SUPPORT = {
+    "version": 1, "count": 7, "by_block": {"lantern": 6, "oak_door": 1},
+    "issues": [
+        {"block": "lantern", "pos": [8, 2, 2], "needs": "a block below whose top covers its centre", "found": "chest",
+         "support_pos": [8, 1, 2], "component": "Village_house"},
+        *[{"block": "lantern", "pos": [x, 4, 0], "needs": "a block below whose top covers its centre",
+           "found": "oak_leaves", "support_pos": [x, 3, 0]} for x in range(5)],
+        {"block": "oak_door", "pos": [1, 2, 1], "needs": "its lower half below",
+         "found": "oak_door (itself unsupported)", "support_pos": [1, 1, 1], "cascade": True},
+    ],
+}
+
+
+async def test_build_warns_about_unsupported_blocks(clients):
+    api, service = clients
+    service.build.return_value["support"] = deepcopy(SUPPORT)
+    result = await starlark.handle_build_starlark_structure(api, "source")
+    assert checked(result)["support"]["count"] == 7
+    text = result.content[0].text
+    assert "Support warning: 7 block(s) would drop when placed" in text
+    assert "(lantern x6, oak_door x1)" in text
+    assert "lantern at (8, 2, 2) in Village_house needs a block below whose top covers its centre, found chest" in text
+    assert "+2 more" in text
+
+
+async def test_clean_build_and_placement_have_no_support_warning(clients):
+    api, service = clients
+    service.build.return_value["support"] = {"version": 1, "count": 0, "by_block": {}, "issues": []}
+    result = await starlark.handle_build_starlark_structure(api, "source")
+    assert "Support warning" not in result.content[0].text
+
+
+async def test_place_and_save_repeat_the_support_warning(clients):
+    api, service = clients
+    service.get_artifact.return_value["support"] = deepcopy(SUPPORT)
+    placed = await starlark.handle_place_starlark_structure(api, BUILT["artifact_id"], 1, 65, 2)
+    assert checked(placed)["placement"]["status"] == "placed"
+    assert "Support warning: 7 block(s)" in placed.content[0].text
+    service.save_library.return_value = {**deepcopy(SAVED), "support": deepcopy(SUPPORT)}
+    saved = await starlark.handle_save_starlark_script(api, "pillar", artifact_id="slk_0123456789abcdef")
+    assert "Support warning: 7 block(s)" in saved.content[0].text
+
+
+def test_cascade_issue_is_explained():
+    text = starlark.support_text({**SUPPORT, "count": 1, "issues": [SUPPORT["issues"][-1]]})
+    assert "oak_door at (1, 2, 1) needs its lower half below, found oak_door (itself unsupported) once its own support drops" in text

@@ -30,7 +30,7 @@ FRAME_NOTE = ("Single top/side/section views are framed like a map: grid lines l
               "on side views darker = further back.")
 
 BUILD_FIELDS = ("artifact_id", "size", "block_count", "entity_count", "ground_level",
-                "y_offset", "cached", "build_ms", "nbt_bytes", "palette", "stages", "stage_delay_ticks")
+                "y_offset", "cached", "build_ms", "nbt_bytes", "palette", "stages", "stage_delay_ticks", "support")
 
 
 def _starlark_client() -> StarlarkServiceClient:
@@ -75,13 +75,38 @@ def _service_error(exc: Exception, **extra) -> CallToolResult:
     return _failure("internal_error", str(exc), **extra)
 
 
+SUPPORT_SHOWN = 5
+
+
+def support_text(support: dict[str, Any] | None) -> str:
+    """Warning for blocks Minecraft drops on placement (unsupported torches, lanterns, doors ...), or ""."""
+    if not support or not support.get("count"):
+        return ""
+    count = support["count"]
+    shown = []
+    for issue in support.get("issues", [])[:SUPPORT_SHOWN]:
+        x, y, z = issue["pos"]
+        where = f" in {issue['component']}" if issue.get("component") else ""
+        cascade = " once its own support drops" if issue.get("cascade") else ""
+        shown.append(f"{issue['block']} at ({x}, {y}, {z}){where} needs {issue['needs']}, found "
+                     f"{issue['found']}{cascade}")
+    more = f"; +{count - len(shown)} more" if count > len(shown) else ""
+    counts = ", ".join(f"{block} x{n}" for block, n in (support.get("by_block") or {}).items())
+    return (f"Support warning: {count} block(s) would drop when placed, because Minecraft removes blocks "
+            f"without a valid support ({counts}): " + "; ".join(shown) + more + ". Coordinates are local. "
+            "Move them or give them a proper support (a full block, or a chain/fence for a hanging lantern); "
+            "unwritten cells above ground level count as air, since the site is normally clear there.")
+
+
 def _build_summary(result: dict[str, Any]) -> str:
     size = "x".join(str(n) for n in result["size"])
+    warning = support_text(result.get("support"))
     return (f"Compiled {result['artifact_id']}{' (cached)' if result.get('cached') else ''}: "
             f"{size}, {result['block_count']} blocks, {result.get('entity_count', 0)} entities, "
             f"ground_level={result.get('ground_level', 0)}, {result.get('build_ms', 0)} ms."
             + (f" {len(result['stages'])} install stages, {result.get('stage_delay_ticks')} ticks apart"
-               " (placement installs them in order)." if result.get("stages") else ""))
+               " (placement installs them in order)." if result.get("stages") else "")
+            + (f"\n{warning}" if warning else ""))
 
 
 LIBRARY_LOAD = re.compile(r"""load\(\s*["']\.\./library/([A-Za-z0-9_.-]+)/v(\d+)\.star["']""")
@@ -504,7 +529,11 @@ async def handle_place_starlark_structure(
         return pending_result(pending)
     except Exception as exc:
         return _service_error(exc, artifact_id=artifact_id)
-    return await _place(api_client, client, {**metadata, "artifact_id": artifact_id}, target)
+    placed = await _place(api_client, client, {**metadata, "artifact_id": artifact_id}, target)
+    warning = support_text(metadata.get("support"))
+    if warning and placed.content and placed.content[0].type == "text":
+        placed.content[0].text += "\n" + warning
+    return placed
 
 
 CUT_NOTE = ("Cuts use the artifact's local coordinates (0 = its west/bottom/north edge, before placement "
@@ -644,6 +673,8 @@ async def handle_save_starlark_script(
     ref = f"{result['name']}@{result['version']}"
     lines = [f"Saved {ref}." if result["created"] else f"{ref} already holds this exact source; nothing new saved.",
              f"Size {_size_text(result)}, artifact {result['artifact_id']}."]
+    if support_text(result.get("support")):
+        lines.append(support_text(result["support"]))
     if result.get("deprecated"):
         lines.append(deprecation_text(result["name"], result["deprecated"])
                      + " Saving a version does not clear this; deprecate_starlark_script(undo=true) does.")
