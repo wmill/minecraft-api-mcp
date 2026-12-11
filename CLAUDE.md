@@ -295,6 +295,7 @@ DB_PASSWORD=your_password
 - **`tools/`**: Tool definitions and registry:
   - `registry.py` - Maps tool names to handler functions
   - `schemas.py` - Defines tool schemas for MCP discovery
+  - `catalog.py` - README tool list: sections in `SECTIONS`, each line the first sentence of the schema description; regenerate `mcp/README.md` with `uv run python -m minecraft_mcp.tools.catalog --write` after adding or re-describing a tool
   - `area_locks.py` - Lock tool schemas, `LOCK_WRITE_TOOLS` (tools that accept a top-level `lock_id`) and the shared `lock_id` schema
 
 - **`utils/`**: Shared utilities:
@@ -528,6 +529,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - `test_spy.py` - Spy argument sanitizing, spool events/images/pruning, dispatch unaffected by spy failures, viewer routes
 - `test_operations.py` - Idempotency keys, 202 polling, pending results, `get_operation`, delayed lock-token recovery
 - `test_text_summary.py` - text summary copied into `structuredContent` (order, JSON dumps skipped, no mutation)
+- `test_tool_catalog.py` - every registered tool listed once in `catalog.SECTIONS`, README tool list up to date, doc links resolve
 
 **Schematic Service Tests** (`schematic-service/`):
 - `test_app.py` - FastAPI routes via `create_app`
