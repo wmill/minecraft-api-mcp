@@ -1796,26 +1796,38 @@ TOOL_REPLAY_BUILD = Tool(
     }
 )
 
+BUILD_IDS_SCHEMA = {
+    "type": "array",
+    "items": {"type": "string"},
+    "minItems": 1,
+    "maxItems": 32,
+    "description": "Several build UUIDs, restored in this order (instead of build_id). All are checked first; "
+                   "nothing is restored if any check fails.",
+}
+
 TOOL_UNDO_BUILD = Tool(
     name="undo_build",
     description=(
         "Undo an NBT placement (place_nbt_structure, place_schematic, place_starlark_structure) by restoring "
         "its saved blocks. The build becomes REVERTED; redo_build restores the state just before undo. Entities the "
         "placement spawned are not removed. Fails with undo_conflict when later recorded builds overlap, since "
-        "restoring would erase them; pass force=true only when that is intended."
+        "restoring would erase them; pass force=true only when that is intended. "
+        "Pass build_ids instead of build_id to undo several builds (e.g. place_many's undo_order, last placed "
+        "first): every build is checked before any is touched, then they are undone in the order given, "
+        "stopping at the first failure; the result says which were undone and how to redo them."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False),
     inputSchema={
         "type": "object",
         "properties": {
             "build_id": {"type": "string", "description": "Build UUID returned by the placement"},
+            "build_ids": BUILD_IDS_SCHEMA,
             "force": {
                 "type": "boolean",
                 "description": "Restore even if later builds overlap (they will be partly erased)",
                 "default": False
             }
         },
-        "required": ["build_id"]
     }
 )
 
@@ -1825,17 +1837,19 @@ TOOL_REDO_BUILD = Tool(
         "Redo an undone NBT placement by restoring the region exactly as it was immediately before undo, "
         "including edits made before undo. Saves the current region for another undo_build. "
         "Requires a REVERTED build with a redo snapshot; entities are not changed. Later overlapping "
-        "builds cause redo_conflict unless force=true. Force does not bypass area locks."
+        "builds cause redo_conflict unless force=true. Force does not bypass area locks. "
+        "Pass build_ids to redo several builds, checked first and then redone in the order given (use the "
+        "reverse of the undo order, which a group undo_build returns as reverse_order)."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False),
     inputSchema={
         "type": "object",
         "properties": {
             "build_id": {"type": "string", "description": "Build UUID returned by the original placement"},
+            "build_ids": BUILD_IDS_SCHEMA,
             "force": {"type": "boolean", "default": False,
                       "description": "Restore even if later recorded builds overlap."},
         },
-        "required": ["build_id"],
     },
 )
 

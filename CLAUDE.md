@@ -287,7 +287,8 @@ DB_PASSWORD=your_password
   - `terrain.py` - `smooth_terrain` (dry-run before/after/change images plus summary)
   - `schematics.py` - Optional schematic search, tags, metadata lookup, preview images, and NBT placement orchestration
   - `structures.py` - shared loader for a Starlark artifact or catalog schematic (validate spec, fetch NBT/metadata, placement Y with offsets), used by `render_region(proposed=...)` and `place_many`
-  - `place_many.py` - `place_many`: dry-run every entry (lock check, loaded chunks, overwrite) and refuse overlaps within the batch before writing anything, then place in order through the normal NBT route under one `lock_id`, stopping at the first failure; each entry is its own undoable build (`undo_order` last first)
+  - `place_many.py` - `place_many`: dry-run every entry (lock check, loaded chunks, overwrite) and refuse overlaps within the batch before writing anything, then place in order through the normal NBT route under one `lock_id`, stopping at the first failure; each entry is its own undoable build (`undo_order` last first), ready for `undo_build(build_ids=...)`
+  - `restore_group.py` - `undo_build`/`redo_build` with `build_ids`: check every build's undo/redo availability first (nothing restored if any fails), then restore in the given order, stopping at the first failure; no rollback, the result gives `reverse_order` for the opposite tool
   - `starlark.py` - Optional Starlark build/preview/place, docs, examples, and script library tools
 
 - **`tools/`**: Tool definitions and registry:
@@ -513,6 +514,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - `test_check_access.py` - `check_access` registration, summary text and errors
 - `test_render_region.py` - `render_region` capture→upload→image orchestration, world→local cuts, error hints, client HTTP contract, `proposed` placement previews (offsets, validation, composite client)
 - `test_place_many.py` - `place_many` registration, check-then-place ordering, offsets and provenance, dry run, batch overlaps, all problems reported with nothing placed, stop at first failure, unknown/pending outcomes, staged artifacts
+- `test_group_undo.py` - `undo_build`/`redo_build` with `build_ids`: check-all-then-restore ordering, refused groups, stop at first failure with `reverse_order`, unknown/pending outcomes, argument validation
 - `test_teleport_player.py` - `teleport_player` handler
 - `test_spawn_entity.py` - `spawn_entity` options schema, passenger payload conversion, tree summary and 400 messages
 - `test_terrain_map.py` - `map_terrain` images, summary text and errors
