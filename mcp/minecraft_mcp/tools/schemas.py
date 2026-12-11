@@ -171,16 +171,6 @@ TOOL_SPAWN_ENTITY = Tool(
 
 
 # Block Tools
-TOOL_GET_BLOCKS = Tool(
-    name="get_blocks",
-    description="Get list of all available block types",
-    inputSchema={
-        "type": "object",
-        "properties": {},
-        "required": []
-    }
-)
-
 TOOL_SET_BLOCKS = Tool(
     name="set_blocks",
     description="Set blocks in the world using a 3D array of block objects with optional block states. Remember to set any non default states needed.",
@@ -2682,7 +2672,6 @@ TOOL_SCHEMAS = [
     TOOL_GET_ENTITIES,
     TOOL_SPAWN_ENTITY,
     # Block tools
-    TOOL_GET_BLOCKS,
     TOOL_SET_BLOCKS,
     TOOL_GET_BLOCKS_CHUNK,
     TOOL_FILL_BOX,

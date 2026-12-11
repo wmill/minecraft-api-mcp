@@ -29,15 +29,6 @@ public class BlocksEndpointCoreTest {
     }
 
     @Test
-    void testGetBlockListHandlesBootstrapError() {
-        // This test verifies that the method exists and handles the expected bootstrap error
-        // In a real Minecraft environment, this would work properly
-        assertThrows(ExceptionInInitializerError.class, () -> {
-            core.getBlockList();
-        }, "Expected ExceptionInInitializerError due to missing Minecraft bootstrap in unit test environment");
-    }
-
-    @Test
     void testCoreCanBeInstantiated() {
         // Test that the core can be instantiated without issues
         assertNotNull(core, "BlocksEndpointCore should be instantiable");

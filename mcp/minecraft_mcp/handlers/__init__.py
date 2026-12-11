@@ -10,7 +10,6 @@ from .world import (
 )
 
 from .blocks import (
-    handle_get_blocks,
     handle_set_blocks,
     handle_get_blocks_chunk,
     handle_fill_box,
@@ -73,7 +72,6 @@ __all__ = [
     "handle_get_entities",
     "handle_spawn_entity",
     # Block handlers
-    "handle_get_blocks",
     "handle_set_blocks",
     "handle_get_blocks_chunk",
     "handle_fill_box",

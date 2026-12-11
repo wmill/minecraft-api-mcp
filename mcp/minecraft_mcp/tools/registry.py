@@ -32,7 +32,6 @@ TOOL_HANDLERS: dict[str, ToolHandler] = {
     "spawn_entity": world.handle_spawn_entity,
     
     # Block tools
-    "get_blocks": blocks.handle_get_blocks,
     "set_blocks": blocks.handle_set_blocks,
     "get_blocks_chunk": blocks.handle_get_blocks_chunk,
     "fill_box": blocks.handle_fill_box,

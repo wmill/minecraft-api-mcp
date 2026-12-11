@@ -191,21 +191,6 @@ class MinecraftAPIClient:
             response.raise_for_status()
             return response.json()
 
-    async def get_blocks(self) -> dict:
-        """
-        Get list of all available block types.
-        
-        Returns:
-            dict: Response containing list of block types
-            
-        Raises:
-            httpx.HTTPError: If the request fails
-        """
-        async with self._http_client() as client:
-            response = await client.get(f"{self.base_url}/api/world/blocks/list")
-            response.raise_for_status()
-            return response.json()
-    
     async def set_blocks(
         self,
         start_x: int,

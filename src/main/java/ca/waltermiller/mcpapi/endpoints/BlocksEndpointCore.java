@@ -42,17 +42,6 @@ public class BlocksEndpointCore {
     }
 
     /**
-     * Get a list of all available blocks in the registry
-     */
-    public List<BlockInfo> getBlockList() {
-        return Registries.BLOCK.stream()
-                .map(block -> new BlockInfo(
-                        Registries.BLOCK.getId(block).toString(),
-                        block.getTranslationKey()))
-                .toList();
-    }
-
-    /**
      * Set blocks in a 3D array pattern
      */
     public CompletableFuture<BlockSetResult> setBlocks(BlockSetRequest request) {
