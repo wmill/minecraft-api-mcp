@@ -14,8 +14,9 @@ a failed lock check, an overlap), nothing is placed and every problem is reporte
 together. Otherwise the entries are placed one request at a time, all with the
 same `lock_id`, stopping at the first that is rejected, has an unknown outcome or
 is still pending. Each placement is a separate build with its own snapshot and
-provenance; the result's `undo_order` lists the build ids last first, for
-`undo_build`. `dry_run=true` runs only the checks.
+provenance; the result's `undo_order` lists the build ids last first, ready for
+`undo_build(build_ids=...)` (see [Groups](#groups-build_ids)). `dry_run=true` runs only
+the checks.
 
 Mutating placement and restore requests use [pollable operations](operations-and-queues.md).
 An HTTP wait expiring returns 202 with an operation ID, without failing or cancelling
@@ -79,6 +80,24 @@ the caller's optional area lock:
   respawned. Replaced blocks do not drop items.
 - **Older builds.** Builds placed before this feature, or not recorded at all, cannot
   be undone (400).
+
+### Groups (`build_ids`)
+
+`undo_build` and `redo_build` also take `build_ids` (up to 32) instead of `build_id`.
+This is MCP only; the mod still restores one build per request. The tool first reads
+`GET /api/builds/{id}/source` for every build and checks `undo_available` /
+`redo_available`. If any build is missing or can't be restored (already undone,
+superseded, no snapshot), nothing is restored and every problem is reported together.
+Otherwise the builds are restored in the order given, with the same `force` and
+`lock_id`, stopping at the first rejected (409 conflict, lock failure), unknown (5xx,
+transport error) or pending request.
+
+There is no rollback. A failure part-way leaves the earlier builds restored, and the
+result lists them in `reverse_order`, ready to pass to the opposite tool to put them
+back. Undo a `place_many` batch in its `undo_order` (last placed first), so entries
+that overlap each other are undone newest first and never conflict with one another;
+redo with the `reverse_order` the undo returns. Conflicts with builds outside the
+group, and lock failures, are only found by the restore itself.
 
 `replay_build` re-executes queued task builds; it is not redo. Replay and direct
 execution reject NBT placements without changing their status. Already-undone

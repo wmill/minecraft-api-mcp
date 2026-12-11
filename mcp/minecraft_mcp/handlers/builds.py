@@ -13,6 +13,7 @@ import httpx
 from mcp.types import CallToolResult, ImageContent, TextContent
 
 from ..client.minecraft_api import MinecraftAPIClient
+from .restore_group import restore_group
 from ..utils.formatting import (
     format_success_response,
     format_error_response
@@ -799,22 +800,35 @@ async def handle_replay_build(
 
 async def handle_undo_build(
     api_client: MinecraftAPIClient,
-    build_id: str,
+    build_id: Optional[str] = None,
     force: bool = False,
+    build_ids: Optional[List[str]] = None,
     **arguments
 ) -> CallToolResult:
-    """Restore the undo snapshot of an NBT placement build."""
-    return await _restore_build(api_client, build_id, force, redo=False)
+    """Restore the undo snapshot of an NBT placement build, or of several (build_ids) in order."""
+    return await _restore(api_client, build_id, build_ids, force, redo=False)
 
 
 async def handle_redo_build(
     api_client: MinecraftAPIClient,
-    build_id: str,
+    build_id: Optional[str] = None,
     force: bool = False,
+    build_ids: Optional[List[str]] = None,
     **arguments
 ) -> CallToolResult:
-    """Restore the snapshot saved before undo, preserving another undo."""
-    return await _restore_build(api_client, build_id, force, redo=True)
+    """Restore the snapshot saved before undo, preserving another undo; build_ids redoes several in order."""
+    return await _restore(api_client, build_id, build_ids, force, redo=True)
+
+
+async def _restore(api_client: MinecraftAPIClient, build_id: Optional[str], build_ids: Optional[List[str]],
+                   force: bool, *, redo: bool) -> CallToolResult:
+    if (build_id is None) == (build_ids is None):
+        message = "Pass exactly one of build_id (one build) or build_ids (several, restored in order)."
+        return CallToolResult(content=[TextContent(type="text", text=f"❌ {message}")],
+                              structuredContent={"status": "invalid_request", "error": message}, isError=True)
+    if build_ids is not None:
+        return await restore_group(api_client, build_ids, force, redo=redo)
+    return await _restore_build(api_client, build_id, force, redo=redo)
 
 
 async def _restore_build(api_client: MinecraftAPIClient, build_id: str, force: bool, *, redo: bool) -> CallToolResult:
@@ -822,6 +836,8 @@ async def _restore_build(api_client: MinecraftAPIClient, build_id: str, force: b
     try:
         method = api_client.redo_build if redo else api_client.undo_build
         result = await method(build_id, force)
+    except PendingOperation as pending:
+        return pending_result(pending)
     except httpx.HTTPStatusError as exc:
         try:
             payload = exc.response.json()

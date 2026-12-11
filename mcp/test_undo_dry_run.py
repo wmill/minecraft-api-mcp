@@ -38,7 +38,7 @@ def test_undo_tool_registered_with_lock_token():
     tools = {tool.name: tool for tool in TOOL_SCHEMAS}
     assert get_handler("undo_build") is builds.handle_undo_build
     assert "undo_build" in LOCK_WRITE_TOOLS
-    assert tools["undo_build"].inputSchema["required"] == ["build_id"]
+    assert "build_ids" in tools["undo_build"].inputSchema["properties"]
     assert "lock_id" in tools["undo_build"].inputSchema["properties"]
     for name in ("place_nbt_structure", "place_schematic", "place_starlark_structure"):
         assert "dry_run" in tools[name].inputSchema["properties"]
@@ -174,7 +174,7 @@ def test_redo_registered_with_lock_token():
     tools = {tool.name: tool for tool in TOOL_SCHEMAS}
     assert get_handler("redo_build") is builds.handle_redo_build
     assert "redo_build" in LOCK_WRITE_TOOLS
-    assert tools["redo_build"].inputSchema["required"] == ["build_id"]
+    assert "build_ids" in tools["redo_build"].inputSchema["properties"]
     assert "lock_id" in tools["redo_build"].inputSchema["properties"]
 
 

@@ -290,8 +290,8 @@ def _placed_text(items: list[dict[str, Any]], payload: dict[str, Any]) -> str:
         lines.append("A placement's outcome is unknown: inspect the world (render_region) before retrying; "
                      "entities could be duplicated.")
     if payload["undo_order"]:
-        lines.append("Each placement is its own build. To undo the batch, undo them last first: "
-                     + ", ".join(f'undo_build(build_id="{b}")' for b in payload["undo_order"]) + ".")
+        lines.append("Each placement is its own build. Undo the batch with undo_build(build_ids=["
+                     + ", ".join(f'"{b}"' for b in payload["undo_order"]) + "]) (last placed first).")
     if payload["status"] in ("partial", "failed"):
         lines.append("To finish, fix the problem and call place_many with only the placements not yet made.")
     return "\n".join(lines)

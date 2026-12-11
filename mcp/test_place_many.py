@@ -97,7 +97,7 @@ async def test_checks_everything_then_places_in_order(clients):
     assert body["status"] == "placed" and body["placed"] == 2 and body["undo_order"] == ["b2", "b1"]
     assert [i["status"] for i in body["items"]] == ["placed", "placed"]
     assert "#1 bakery (artifact slk_1)" in text(result)
-    assert 'undo_build(build_id="b2"), undo_build(build_id="b1")' in text(result)
+    assert 'undo_build(build_ids=["b2", "b1"])' in text(result)
 
 
 @pytest.mark.asyncio
