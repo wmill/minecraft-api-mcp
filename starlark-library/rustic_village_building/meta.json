@@ -1,0 +1,159 @@
+{
+  "author": "Claude",
+  "created_at": "2026-12-11T17:03:50Z",
+  "description": "One-palette rustic village building: spruce log frame, calcite plaster, cobble footing, spruce plank floor, spruce gable roof with 1-block eaves. VillageBuilding(kind, width, length, wall_height, bed) with kind in house|tavern|workshop|market. Entrance faces south (+Z) at rotation 0; footprint (width+2)x(length+2) incl. eaves; ground_level=1.",
+  "latest": 2,
+  "name": "rustic_village_building",
+  "tags": [
+    "village",
+    "rustic",
+    "medieval",
+    "house",
+    "tavern",
+    "workshop",
+    "market",
+    "timber"
+  ],
+  "title": "Rustic timber village building (house / tavern / workshop / market hall)",
+  "updated_at": "2026-12-11T17:07:06Z",
+  "versions": [
+    {
+      "artifact_id": "slk_64db66ef75f72441",
+      "author": "Claude",
+      "block_count": 403,
+      "created_at": "2026-12-11T17:03:50Z",
+      "entry": "build",
+      "exports": [
+        "P",
+        "VillageBuilding"
+      ],
+      "ground_level": 1,
+      "loads": [
+        "lib/structural.star:TimberFrameWall",
+        "lib/openings.star:SingleDoor,DoubleDoor,Window,ShutteredWindow",
+        "lib/roofs.star:GableRoof",
+        "lib/fixtures.star:Bed,Chair,Table,Fireplace,Barrel,Chest,Furnace,DiningTable,Bench,KitchenCounter,Carpet,BookshelfWall",
+        "lib/outdoor.star:MarketStall,HayBaleStack"
+      ],
+      "notes": null,
+      "palette_top": [
+        "minecraft:spruce_planks",
+        "minecraft:spruce_stairs",
+        "minecraft:spruce_log",
+        "minecraft:calcite",
+        "minecraft:cobblestone",
+        "minecraft:glass_pane",
+        "minecraft:spruce_trapdoor",
+        "minecraft:stone_bricks"
+      ],
+      "params": [
+        {
+          "default": "house",
+          "name": "kind"
+        },
+        {
+          "default": 9,
+          "name": "width"
+        },
+        {
+          "default": 8,
+          "name": "length"
+        },
+        {
+          "default": 5,
+          "name": "wall_height"
+        },
+        {
+          "default": "minecraft:red_bed",
+          "name": "bed"
+        }
+      ],
+      "parent": null,
+      "props": {
+        "kind": "house"
+      },
+      "root_size": null,
+      "sha256": "fb69967aa15d1bb94b05afd853c2d06bdc85e22515b61e0ca876d200350e2b9e",
+      "signatures": {
+        "P": "P(x, y, z)",
+        "VillageBuilding": "VillageBuilding(kind='house', width=9, length=8, wall_height=5, bed='minecraft:red_bed')"
+      },
+      "size": [
+        11,
+        12,
+        10
+      ],
+      "version": 1,
+      "y_offset": -1
+    },
+    {
+      "artifact_id": "slk_aecf1fe6d929d1a6",
+      "author": null,
+      "block_count": 403,
+      "created_at": "2026-12-11T17:07:06Z",
+      "entry": "build",
+      "exports": [
+        "P",
+        "VillageBuilding"
+      ],
+      "ground_level": 1,
+      "loads": [
+        "lib/structural.star:TimberFrameWall",
+        "lib/openings.star:SingleDoor,DoubleDoor,Window,ShutteredWindow",
+        "lib/roofs.star:GableRoof",
+        "lib/fixtures.star:Bed,Chair,Table,Fireplace,Barrel,Chest,Furnace,DiningTable,Bench,KitchenCounter,Carpet,BookshelfWall",
+        "lib/outdoor.star:MarketStall,HayBaleStack"
+      ],
+      "notes": "House lantern moved from chest top (unsupported, popped off on placement) to barrel top.",
+      "palette_top": [
+        "minecraft:spruce_planks",
+        "minecraft:spruce_stairs",
+        "minecraft:spruce_log",
+        "minecraft:calcite",
+        "minecraft:cobblestone",
+        "minecraft:glass_pane",
+        "minecraft:spruce_trapdoor",
+        "minecraft:stone_bricks"
+      ],
+      "params": [
+        {
+          "default": "house",
+          "name": "kind"
+        },
+        {
+          "default": 9,
+          "name": "width"
+        },
+        {
+          "default": 8,
+          "name": "length"
+        },
+        {
+          "default": 5,
+          "name": "wall_height"
+        },
+        {
+          "default": "minecraft:red_bed",
+          "name": "bed"
+        }
+      ],
+      "parent": null,
+      "props": {
+        "kind": "house"
+      },
+      "root_size": null,
+      "sha256": "9c271295c06d49545042489ab37bafde76e9b8549ed38206320f2e88455afe36",
+      "signatures": {
+        "P": "P(x, y, z)",
+        "VillageBuilding": "VillageBuilding(kind='house', width=9, length=8, wall_height=5, bed='minecraft:red_bed')"
+      },
+      "size": [
+        11,
+        12,
+        10
+      ],
+      "version": 2,
+      "y_offset": -1
+    }
+  ]
+}
