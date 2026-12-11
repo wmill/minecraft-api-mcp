@@ -417,21 +417,6 @@ paths:
 
   # ── Blocks ───────────────────────────────────────────────────────────────────
 
-  /api/world/blocks/list:
-    get:
-      tags: [blocks]
-      summary: List available block types
-      operationId: listBlocks
-      responses:
-        "200":
-          description: Array of block types
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/BlockInfo"
-
   /api/world/blocks/set:
     parameters:
       - $ref: "#/components/parameters/IdempotencyKey"
@@ -2806,16 +2791,6 @@ components:
           description: Options skipped because they do not apply, e.g. "baby (minecraft:skeleton)"
 
     # ── Blocks ────────────────────────────────────────────────────────────────
-
-    BlockInfo:
-      type: object
-      properties:
-        id:
-          type: string
-          example: minecraft:stone
-        display_name:
-          type: string
-      required: [id, display_name]
 
     BlockSetRequest:
       type: object

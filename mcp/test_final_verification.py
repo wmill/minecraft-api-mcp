@@ -92,7 +92,6 @@ async def test_api_client_methods():
             "get_players",
             "get_entities",
             "spawn_entity",
-            "get_blocks",
             "set_blocks",
             "get_blocks_chunk",
             "fill_box",

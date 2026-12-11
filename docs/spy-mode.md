@@ -31,7 +31,7 @@ MCP client ──stdio/SSE──> minecraft_mcp (call_tool) ──> handlers ─
 - **Arguments:**
   - `lock_id` and any `*token*` key are replaced with `•••`.
   - `source` (`build_starlark_structure`, `revise_build`, `save_starlark_script`) is kept whole for highlighting.
-  - `blocks` arrays become a shape note (`[32×8×20 blocks]`), so `set_blocks`, `get_blocks` and the block-set build tasks show only that the call was made.
+  - `blocks` arrays become a shape note (`[32×8×20 blocks]`), so `set_blocks` and the block-set build tasks show only that the call was made.
   - Other lists longer than 20 items become `[list: N items]`, and strings longer than 2,000 characters are truncated.
 - **Applied `smooth_terrain`:** the tool returns images only for dry runs. When an applied run matches a dry run
   from the last 30 minutes in the same MCP process (same arguments apart from `dry_run`, `px_per_block`,

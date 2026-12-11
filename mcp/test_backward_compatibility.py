@@ -44,7 +44,6 @@ def test_tool_names():
         "get_entities",
         "spawn_entity",
         # Block tools
-        "get_blocks",
         "set_blocks",
         "get_blocks_chunk",
         "fill_box",

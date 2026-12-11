@@ -14,35 +14,9 @@ from ..client.minecraft_api import MinecraftAPIClient
 from ..utils.formatting import (
     format_success_response,
     format_error_response,
-    format_list_with_limit,
-    format_entity_info,
     format_block_counts,
     format_coordinate_range
 )
-
-
-async def handle_get_blocks(api_client: MinecraftAPIClient, **arguments) -> CallToolResult:
-    """
-    Get list of all available block types.
-    
-    Args:
-        api_client: The Minecraft API client
-        **arguments: Tool arguments (none for this tool)
-        
-    Returns:
-        CallToolResult with formatted block list
-    """
-    try:
-        result = await api_client.get_blocks()
-        
-        response_text = f"**Available Block Types ({len(result)} total):**\n"
-        response_text += format_list_with_limit(result, limit=20, item_formatter=format_entity_info)
-        
-        return format_success_response(response_text)
-    except PendingOperation as pending:
-        return pending_result(pending)
-    except Exception as e:
-        return format_error_response(e, "getting blocks")
 
 
 async def handle_set_blocks(

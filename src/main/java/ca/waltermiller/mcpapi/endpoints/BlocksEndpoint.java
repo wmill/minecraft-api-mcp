@@ -39,12 +39,6 @@ public class BlocksEndpoint extends APIEndpoint {
     }
 
     private void init() {
-        app.get("/api/world/blocks/list", ctx -> {
-            // Delegate to core method
-            var blockInfos = core.getBlockList();
-            ctx.json(blockInfos);
-        });
-
         // note, payload will be a JSON three-dimensional array indicating the new block values along with coordinates for where to place the block array
         // that is one set of coordinates for the block, and then a three-dimensional array of block values
         // null will be used to indicate blocks that will not be changed.
@@ -159,9 +153,6 @@ public class BlocksEndpoint extends APIEndpoint {
     public BlocksEndpointCore getCore() {
         return core;
     }
-}
-
-record BlockInfo(String id, String display_name) {
 }
 
 class BlockData {
