@@ -149,3 +149,10 @@ def test_cached_artifact_without_lint_is_relinted_from_nbt(config):
     assert "component" not in again["support"]["issues"][0]  # the NBT has no provenance
     assert again["support"]["version"] == support.VERSION
     assert cache.load_metadata(config.cache_dir, built["artifact_id"])["support"]["count"] == 1
+
+
+def test_build_reports_the_root_component_name(config):
+    client = TestClient(create_app(config))
+    assert client.post("/build", json={"source": LANTERN_ON_CHEST, "root_size": [1, 2, 1]}).json()["root_component"] == "Shelf"
+    bare = "def build():\n    return group([place_block([0, 0, 0], block(\"minecraft:stone\"))])\n"
+    assert "root_component" not in client.post("/build", json={"source": bare, "root_size": [1, 1, 1]}).json()

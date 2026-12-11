@@ -189,7 +189,7 @@ async def handle_revise_build(
     props: Optional[dict[str, Any]] = None, entry: Optional[str] = None, root_size: Optional[list[int]] = None,
     schematic_id: Optional[str] = None, rotation: Optional[str] = None, x: Optional[int] = None,
     y: Optional[int] = None, z: Optional[int] = None, dry_run: bool = False, force: bool = False,
-    include_preview: bool = False, library: Optional[str] = None, **arguments,
+    include_preview: bool = False, library: Optional[str] = None, name: Optional[str] = None, **arguments,
 ) -> CallToolResult:
     """Recompile/re-fetch a placement with changes and swap it in place in one locked step."""
     try:
@@ -223,7 +223,7 @@ async def handle_revise_build(
         return await schematics.place_schematic(
             api_client, new_id, new_target["x"], new_target["y"], new_target["z"], world, new_rotation,
             details.get("include_entities", True), True, details.get("apply_ground_offset", True), dry_run,
-            replaces_build_id=build_id, force=force)
+            replaces_build_id=build_id, force=force, name=name)
 
     if schematic_id is not None:
         return _error("This build is a Starlark placement; pass source/library/props/entry/root_size, not schematic_id.")
@@ -275,7 +275,7 @@ async def handle_revise_build(
     try:
         target_placement = Placement(x=new_target["x"], y=new_target["y"], z=new_target["z"], world=world,
                                      rotation=new_rotation, apply_y_offset=details.get("apply_y_offset", True),
-                                     dry_run=dry_run)
+                                     dry_run=dry_run, name=name)
     except ValidationError as exc:
         return _error(str(exc))
     try:

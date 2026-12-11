@@ -5,6 +5,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+BUILD_NAME_DESCRIPTION = ("Name for the recorded build, shown in dry runs, surveys and build queries (e.g. 'Bakery'). Defaults to the library script, root component or schematic title; a revision keeps a chosen name.")
+
+
 class Placement(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -21,6 +24,7 @@ class Placement(BaseModel):
     include_entities: bool = True
     apply_y_offset: bool = True
     dry_run: bool = Field(default=False, description="Report what placement would overwrite without changing the world.")
+    name: str | None = Field(default=None, max_length=255, description=BUILD_NAME_DESCRIPTION)
 
 
 class GroundSpec(BaseModel):
@@ -65,6 +69,7 @@ class PlacementResult(BaseModel):
     # anchor="corner": the requested corner, the resolved origin and the footprint.
     anchor: dict[str, Any] | None = None
     build_id: str | None = None
+    build_name: str | None = None
     undo_available: bool | None = None
     undo_unavailable_reason: str | None = None
     # Staged builds: stages sent and stages placed (equal on success).

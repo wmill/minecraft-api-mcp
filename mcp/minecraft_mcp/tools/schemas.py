@@ -6,13 +6,14 @@ Each schema defines the tool's name, description, and input parameters.
 """
 
 from mcp.types import Tool, ToolAnnotations
-from ..utils.starlark_models import GroundSpec, Placement, StarlarkResult
+from ..utils.starlark_models import BUILD_NAME_DESCRIPTION, GroundSpec, Placement, StarlarkResult
 from ..utils.survey_models import SurveyResult
 from ..utils.access_models import AccessResult
 from .area_locks import AREA_LOCK_TOOLS, LOCK_ID_SCHEMA, LOCK_WRITE_TOOLS
 from .markers import MARKER_TOOLS
 
 ANCHOR_DESCRIPTION = Placement.model_fields["anchor"].description
+BUILD_NAME_SCHEMA = {"type": "string", "maxLength": 255, "description": BUILD_NAME_DESCRIPTION}
 
 
 # World Tools
@@ -1927,6 +1928,9 @@ TOOL_REVISE_BUILD = Tool(
                       "description": "Revise even though blocks of later builds would be erased."},
             "include_preview": {"type": "boolean", "default": False,
                                 "description": "Starlark: attach a small iso render of the revised structure."},
+            "name": {**BUILD_NAME_SCHEMA, "description": (
+                "Name for the revision. By default it keeps a name someone chose for the build, else gets one from "
+                "its new script or schematic. Naming alone is not a change; pass it with one.")},
         },
         "required": ["build_id"],
     },
@@ -2378,7 +2382,8 @@ TOOL_PLACE_MANY = Tool(
                         "apply_offset": {"type": "boolean", "default": True,
                                          "description": ("Apply the artifact's y_offset / the schematic's ground offset, "
                                                          "like apply_y_offset / apply_ground_offset")},
-                        "label": {"type": "string", "description": "Short name shown in the report, e.g. 'bakery'"},
+                        "label": {"type": "string", "maxLength": 80,
+                                  "description": "Short name shown in the report and recorded as the build's name, e.g. 'bakery'"},
                     },
                     "required": ["x", "y", "z"],
                     "additionalProperties": False,
@@ -2812,3 +2817,6 @@ for tool in TOOL_SCHEMAS:
         definitions = completed_schema.pop("$defs", {})
         tool.outputSchema = {"type": "object", "$defs": definitions,
                              "anyOf": [completed_schema, PENDING_OPERATION_SCHEMA]}
+
+for _tool in (TOOL_PLACE_NBT_STRUCTURE, TOOL_PLACE_SCHEMATIC):
+    _tool.inputSchema["properties"]["name"] = BUILD_NAME_SCHEMA

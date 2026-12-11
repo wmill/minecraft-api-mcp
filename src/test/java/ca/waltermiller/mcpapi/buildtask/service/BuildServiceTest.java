@@ -465,6 +465,8 @@ class BuildServiceTest {
                 1, 64, 2, 3, 4, 5, "NONE", provenance, parent.getId(), box));
 
             assertThat(child.getParentBuildId()).isEqualTo(parent.getId());
+            // The parent's automatic name is not inherited; this provenance names nothing either.
+            assertThat(child.getName()).isEqualTo("NBT: slk_a.nbt");
             assertThat(child.getStatus()).isEqualTo(BuildStatus.COMPLETED);
             assertThat(parent.getStatus()).isEqualTo(BuildStatus.SUPERSEDED);
             verify(buildRepository).update(parent);

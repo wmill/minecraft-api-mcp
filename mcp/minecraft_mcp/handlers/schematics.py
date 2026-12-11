@@ -256,16 +256,18 @@ async def handle_place_schematic(
     apply_ground_offset: bool = True,
     dry_run: bool = False,
     anchor: str = "origin",
+    name: Optional[str] = None,
     **arguments,
 ) -> CallToolResult:
     return await place_schematic(api_client, str(schematic_id), x, y, z, world, rotation, include_entities,
-                                 replace_blocks, apply_ground_offset, dry_run, anchor=anchor)
+                                 replace_blocks, apply_ground_offset, dry_run, anchor=anchor, name=name)
 
 
 async def place_schematic(
     api_client: MinecraftAPIClient, schematic_id: str, x: int, y: int, z: int, world: Optional[str],
     rotation: str, include_entities: bool, replace_blocks: bool, apply_ground_offset: bool, dry_run: bool,
     *, replaces_build_id: Optional[str] = None, force: bool = False, anchor: str = "origin",
+    name: Optional[str] = None,
 ) -> CallToolResult:
     """Place a catalog schematic, recording its id as the build's provenance. With
     `replaces_build_id` the placement revises that build in place (see revise_build)."""
@@ -312,6 +314,7 @@ async def place_schematic(
             provenance=provenance,
             replaces_build_id=replaces_build_id,
             force=force,
+            name=name,
         )
     except PendingOperation as pending:
         return pending_result(pending)
@@ -345,7 +348,8 @@ async def place_schematic(
     if anchor_note:
         msg += f"\n{anchor_note}"
     if result.get("build_id"):
-        msg += f"\nRecorded as build: {result['build_id']}"
+        msg += f"\nRecorded as build: {result['build_id']}" + (
+            f" ({result['build_name']})" if result.get("build_name") else "")
     if result.get("revision"):
         msg += f"\n{revision_text(result)}"
     elif undo_hint(result):

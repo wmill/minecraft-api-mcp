@@ -172,6 +172,9 @@ def starlark_provenance(metadata: dict[str, Any], source: str | None, request: d
     }
     if request.get("library"):
         provenance["details"]["library"] = request["library"]
+    if metadata.get("root_component"):
+        # The mod names the build after it ("Starlark: Windmill") when there is no library ref or chosen name.
+        provenance["details"]["root_component"] = metadata["root_component"]
     if request.get("root_size") is not None:
         provenance["root_size"] = request["root_size"]
     if source is not None:
@@ -245,7 +248,8 @@ async def _place(api_client: MinecraftAPIClient, client: StarlarkServiceClient,
             placement.world, placement.rotation, placement.include_entities, True, placement.dry_run,
             **({"stages": stages, "stage_delay_ticks": metadata.get("stage_delay_ticks")} if stages else {}),
             **({"provenance": provenance} if provenance else {}),
-            **({"replaces_build_id": replaces_build_id, "force": force} if replaces_build_id else {}))
+            **({"replaces_build_id": replaces_build_id, "force": force} if replaces_build_id else {}),
+            **({"name": placement.name} if placement.name else {}))
     except PendingOperation as pending:
         return pending_result(pending)
     except Exception as exc:
@@ -278,7 +282,7 @@ async def _place(api_client: MinecraftAPIClient, client: StarlarkServiceClient,
         return _response({"ok": True, "artifact_id": artifact_id, "placement": outcome},
                          f"Dry run of {artifact_id} at ({position['x']}, {position['y']}, {position['z']}).{anchor_note}\n"
                          + format_dry_run(result))
-    outcome.update(status="placed", build_id=result.get("build_id"),
+    outcome.update(status="placed", build_id=result.get("build_id"), build_name=result.get("build_name"),
                    undo_available=result.get("undo_available"),
                    undo_unavailable_reason=result.get("undo_unavailable_reason"),
                    stages=result.get("stages"), stages_placed=result.get("stages_placed"),
@@ -289,6 +293,7 @@ async def _place(api_client: MinecraftAPIClient, client: StarlarkServiceClient,
                      f"Placed {artifact_id} at ({position['x']}, {position['y']}, {position['z']}) "
                      f"in {placement.world}, rotation {placement.rotation}.{anchor_note}{staged}"
                      + (f" Build ID: {result['build_id']}" if result.get("build_id") else "")
+                     + (f" ({result['build_name']})." if result.get("build_name") else "")
                      + (f" {revision_text(result)}" if result.get("revision") else
                         f" {undo_hint(result)}" if undo_hint(result) else "")
                      + (f" Warning: {result['warning']}" if result.get("warning") else ""))
@@ -510,11 +515,13 @@ async def handle_build_starlark_structure(
 async def handle_place_starlark_structure(
     api_client: MinecraftAPIClient, artifact_id: str, x: int, y: int, z: int,
     world: str | None = None, rotation: str = "NONE", include_entities: bool = True,
-    apply_y_offset: bool = True, dry_run: bool = False, anchor: str = "origin", **arguments,
+    apply_y_offset: bool = True, dry_run: bool = False, anchor: str = "origin", name: str | None = None,
+    **arguments,
 ) -> CallToolResult:
     try:
         target = Placement(x=x, y=y, z=z, world=world or "minecraft:overworld", rotation=rotation, anchor=anchor,
-                           include_entities=include_entities, apply_y_offset=apply_y_offset, dry_run=dry_run)
+                           include_entities=include_entities, apply_y_offset=apply_y_offset, dry_run=dry_run,
+                           name=name)
     except ValidationError as exc:
         return _failure("invalid_request", str(exc), artifact_id=artifact_id)
     client = _starlark_client()

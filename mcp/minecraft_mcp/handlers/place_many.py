@@ -171,7 +171,7 @@ async def handle_place_many(api_client: MinecraftAPIClient, placements: list[dic
                 plan["nbt"], plan["filename"], plan["x"], plan["place_y"], plan["z"], world_name,
                 plan["rotation"], include_entities, True, False,
                 **({"stages": stages, "stage_delay_ticks": plan["metadata"].get("stage_delay_ticks")} if stages else {}),
-                provenance=provenance)
+                provenance=provenance, name=item.get("label"))
         except PendingOperation as pending:
             item.update(status="pending", operation_id=pending.operation_id)
             item["problems"].append({"code": "pending", "message": str(pending)})
@@ -197,7 +197,7 @@ async def handle_place_many(api_client: MinecraftAPIClient, placements: list[dic
             continue
         item.update(status="placed", build_id=result.get("build_id"),
                     undo_available=result.get("undo_available"))
-        for key in ("undo_unavailable_reason", "warning", "stages_placed"):
+        for key in ("build_name", "undo_unavailable_reason", "warning", "stages_placed"):
             if result.get(key) is not None:
                 item[key] = result[key]
 

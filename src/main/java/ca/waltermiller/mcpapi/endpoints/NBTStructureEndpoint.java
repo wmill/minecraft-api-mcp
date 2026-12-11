@@ -7,6 +7,7 @@ import ca.waltermiller.mcpapi.buildtask.Json;
 import ca.waltermiller.mcpapi.buildtask.model.BoundingBox;
 import ca.waltermiller.mcpapi.buildtask.model.Build;
 import ca.waltermiller.mcpapi.buildtask.model.BuildSource;
+import ca.waltermiller.mcpapi.buildtask.service.BuildNames;
 import ca.waltermiller.mcpapi.buildtask.service.BuildService;
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
@@ -115,7 +116,9 @@ public class NBTStructureEndpoint extends APIEndpoint {
 
             BuildSource provenance;
             UUID replacesId;
+            String name;
             try {
+                name = BuildNames.clean(ctx.formParam("name"));
                 String provenanceJson = ctx.formParam("provenance");
                 provenance = provenanceJson == null || provenanceJson.isBlank()
                     ? null : BuildSource.fromJson(Json.MAPPER.readTree(provenanceJson));
@@ -126,7 +129,7 @@ public class NBTStructureEndpoint extends APIEndpoint {
                 return;
             } catch (IllegalArgumentException e) {
                 String message = java.util.Objects.toString(e.getMessage(), "invalid value");
-                ctx.status(400).json(Map.of("error", message.startsWith("provenance")
+                ctx.status(400).json(Map.of("error", message.startsWith("provenance") || message.startsWith("name")
                     ? message : "Invalid replaces_build_id: " + message));
                 return;
             }
@@ -305,8 +308,9 @@ public class NBTStructureEndpoint extends APIEndpoint {
                                 Build recorded = buildService.recordNbtPlacement(new BuildService.PlacementRecord(
                                     filename, worldName, x, y, z,
                                     size.getX(), size.getY(), size.getZ(), rotation.toString(), provenance, replacesId,
-                                    revision == null ? null : box(writeBounds)));
+                                    revision == null ? null : box(writeBounds), name));
                                 response.put("build_id", recorded.getId().toString());
+                                response.put("build_name", recorded.getName());
                                 if (revision != null) {
                                     revised.put("parent_status", "SUPERSEDED");
                                 }
