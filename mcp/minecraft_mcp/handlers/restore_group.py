@@ -18,6 +18,7 @@ from mcp.types import CallToolResult, TextContent
 
 from ..client.minecraft_api import MinecraftAPIClient
 from ..client.operations import PendingOperation
+from ..utils.formatting import conflict_lines
 
 MAX_GROUP_BUILDS = 32
 
@@ -30,8 +31,9 @@ def _http_problem(exc: httpx.HTTPStatusError) -> dict[str, Any]:
     body = body if isinstance(body, dict) else {}
     problem = {"status": exc.response.status_code, "code": body.get("code") or f"http_{exc.response.status_code}",
                "error": body.get("error") or str(exc)}
-    if body.get("builds"):
-        problem["builds"] = body["builds"]
+    for key in ("builds", "total", "erased_blocks", "unaffected", "unaffected_total"):
+        if body.get(key):
+            problem[key] = body[key]
     return problem
 
 
@@ -164,9 +166,7 @@ async def restore_group(api_client: MinecraftAPIClient, build_ids: Any, force: b
         payload["status"] = "partial" if done else "failed"
         problem = failure["problem"]
         lines.append(f"❌ {action} stopped at {_label(failure)}: {problem['code']}: {problem['error']}")
-        for build in problem.get("builds", []):
-            lines.append(f"  - overlapping later build {build.get('build_id')}: {build.get('name')} "
-                         f"({build.get('status')})")
+        lines.extend("  " + line for line in conflict_lines(problem))
         if failure["status"] == "unknown":
             lines.append("  The outcome of that request is unknown; check it with get_build_source before retrying.")
     remaining = [i["build_id"] for i in items if i["status"] == "not_attempted"]

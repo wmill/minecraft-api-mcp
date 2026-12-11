@@ -92,6 +92,20 @@ public final class RegionSnapshot {
         return drift.report();
     }
 
+    /** A placed template's non-air block ids by world position (structure voids skipped). */
+    public static Map<BlockPos, String> templateBlocks(NbtCompound templateNbt, BlockPos pos, StructurePlacementData placement) {
+        Map<BlockPos, String> blocks = new HashMap<>();
+        forEachBlock(templateNbt, pos, placement, (target, block) -> {
+            if (!OverwriteTally.isAirId(block)) blocks.put(target.toImmutable(), block);
+        });
+        return blocks;
+    }
+
+    /** The block id at a position, as compared by verify and restore conflict checks. */
+    public static String blockId(ServerWorld world, BlockPos pos) {
+        return Registries.BLOCK.getId(world.getBlockState(pos).getBlock()).toString();
+    }
+
     /** A captured snapshot's block states by world position, given the bounds it was captured from. */
     public static Map<BlockPos, BlockState> states(NbtCompound snapshot, AreaBounds bounds) {
         NbtList palette = firstPalette(snapshot);

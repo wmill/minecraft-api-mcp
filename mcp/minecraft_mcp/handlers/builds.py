@@ -15,6 +15,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent
 from ..client.minecraft_api import MinecraftAPIClient
 from .restore_group import restore_group
 from ..utils.formatting import (
+    conflict_lines,
     format_success_response,
     format_error_response
 )
@@ -845,8 +846,7 @@ async def _restore_build(api_client: MinecraftAPIClient, build_id: str, force: b
             payload = None
         if isinstance(payload, dict):
             lines = [f"❌ {action} failed ({exc.response.status_code}): {payload.get('error', 'Unknown error')}"]
-            for build in payload.get("builds", []):
-                lines.append(f"- overlapping later build {build.get('build_id')}: {build.get('name')} ({build.get('status')})")
+            lines.extend(conflict_lines(payload))
             return CallToolResult(content=[TextContent(type="text", text="\n".join(lines))],
                                   structuredContent=payload, isError=True)
         return format_error_response(exc, f"{action.lower()}ing build")
@@ -854,7 +854,9 @@ async def _restore_build(api_client: MinecraftAPIClient, build_id: str, force: b
         return format_error_response(exc, f"{action.lower()}ing build")
     text = f"{action} completed for build {result.get('build_id', build_id)}: saved blocks restored."
     if result.get("overwrote_later_builds"):
-        text += f" Forced over {result['overwrote_later_builds']} later overlapping build(s)."
+        text += f" Forced over {result['overwrote_later_builds']} later build(s)"
+        text += (f", erasing {result['erased_later_blocks']} of their blocks." if result.get("erased_later_blocks")
+                 else ".")
     text += " Entities were not changed."
     if result.get("parent_build_id"):
         parent, status = result["parent_build_id"], result.get("parent_status")

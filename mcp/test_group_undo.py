@@ -106,7 +106,7 @@ async def test_stops_at_first_failure_and_says_how_to_reverse(api):
     assert [i["status"] for i in body["items"]] == ["done", "failed", "not_attempted"]
     body_text = text(result)
     assert "stopped at b2 (house b2): undo_conflict" in body_text
-    assert "overlapping later build z9: tower" in body_text
+    assert "overlapping later build z9 (tower)" in body_text
     assert 'redo_build(build_ids=["b3"])' in body_text and "Not attempted: b1" in body_text
 
 

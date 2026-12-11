@@ -184,10 +184,11 @@ Top-down terrain maps for LLM site reading (`POST /api/world/blocks/heightmap/ma
 - `TemplateDrift` - pure tally for `verify_build` (match %, missing/extra/changed, top differences, samples)
 - `SnapshotRestorer` - reversible restore: persists the current region as the opposite snapshot and a pending marker before writing, so an interrupted restore blocks further undo/redo until inspected; runs on the server thread inside the area lock
 - `OverwriteTally` - pure counting/categorization for dry-run reports
+- `RestoreConflicts` - pure per-block check of which later builds' standing template blocks an undo/redo/revision clear would erase (bounding-box fallback for builds without a saved template); gathered on the server thread by `endpoints/RestoreConflictCheck`
 
 `SnapshotStore` also keeps `{id}.template.nbt` (placed structure) and, for revisions, `{id}.base.nbt` (terrain after clearing the replaced build, so revising a revision does not restore its parent). `GET /api/builds/{id}/source` returns provenance, lineage and stored snapshots; `GET /api/builds/{id}/verify` compares the template with the world.
 
-`POST /api/builds/{id}/undo` restores the pre-placement snapshot (build becomes `REVERTED`) and saves the current region so `POST /api/builds/{id}/redo` can put it back (build becomes `COMPLETED` again). Undo and redo alternate; a duplicate returns 409, and later unreverted overlapping builds return 409 `undo_conflict`/`redo_conflict` unless `force`. `replay_build` is not redo. See `docs/undo-and-dry-run.md`.
+`POST /api/builds/{id}/undo` restores the pre-placement snapshot (build becomes `REVERTED`) and saves the current region so `POST /api/builds/{id}/redo` can put it back (build becomes `COMPLETED` again). Undo and redo alternate; a duplicate returns 409, and later unreverted builds that would lose standing blocks (checked per block against their saved templates) return 409 `undo_conflict`/`redo_conflict` unless `force`. `replay_build` is not redo. See `docs/undo-and-dry-run.md`.
 
 #### Area Locks
 **Location**: `src/main/java/ca/waltermiller/mcpapi/arealock/`
@@ -493,7 +494,7 @@ As with schematics, placement orchestration stays in MCP: `place_starlark_struct
 - Access check tests: `PlayerAccessSearchTest` (fake `GridTerrain`: jumps, stairs, drops, ladders, trapdoors, door policies, via, limits, map), `AccessCheckEndpointTest`
 - Terrain smoothing tests: `TerrainSmootherTest`, `TerrainRewriterTest`, `TerrainSmoothEndpointTest`
 - Preview tests: `BlockGridTest`, `IsoRendererTest`, `PaletteTest`, `TerrainMapRendererTest`, `SurfaceCategoryTest`
-- Snapshot tests: `SnapshotStoreTest`, `SnapshotRestorerTest`, `OverwriteTallyTest`, `TemplateDriftTest`, `BuildUndoEndpointTest` (incl. source/verify routes), `NBTStructureEndpointTest` (provenance/revision request validation)
+- Snapshot tests: `RestoreConflictsTest`, `SnapshotStoreTest`, `SnapshotRestorerTest`, `OverwriteTallyTest`, `TemplateDriftTest`, `BuildUndoEndpointTest` (incl. source/verify routes), `NBTStructureEndpointTest` (provenance/revision request validation)
 - Provenance tests: `BuildSourceTest`, `ProvenanceIntegrationTest` (gated like `AtomicQueueIntegrationTest`)
 
 **Python Tests** (`mcp/`, run with `uv run pytest`):

@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from ..client.minecraft_api import MinecraftAPIClient
 from ..client.starlark_service import StarlarkServiceClient
 from ..config import STARLARK_SERVICE_URL
-from ..utils.formatting import area_lock_error, format_dry_run, format_success_response, undo_hint
+from ..utils.formatting import area_lock_error, conflict_lines, format_dry_run, format_success_response, undo_hint
 from ..utils.starlark_diagnostics import compact_diagnostics, diagnostic_text
 from ..utils import ground as terrain
 from ..utils.starlark_models import GroundSpec, Placement, StarlarkResult
@@ -119,8 +119,7 @@ def revision_conflict(exc: Exception) -> dict[str, Any] | None:
 
 
 def revision_conflict_text(body: dict[str, Any]) -> str:
-    names = ", ".join(f"{b.get('build_id')} ({b.get('name')})" for b in body.get("builds", []))
-    return f"{body.get('error')} Overlapping: {body.get('total')} ({names})."
+    return "\n".join([str(body.get("error")), *conflict_lines(body)]) + "\n"
 
 
 async def _place(api_client: MinecraftAPIClient, client: StarlarkServiceClient,
@@ -229,7 +228,9 @@ def revision_text(result: dict[str, Any]) -> str:
     parent, child = revision.get("replaces_build_id"), result.get("build_id")
     text = f"Replaced build {parent}, which is now {revision.get('parent_status', 'SUPERSEDED')}."
     if revision.get("overwrote_later_builds"):
-        text += f" Forced over {revision['overwrote_later_builds']} later overlapping build(s)."
+        text += (f" Forced over {revision['overwrote_later_builds']} later build(s)"
+                 + (f", erasing {revision['erased_later_blocks']} of their blocks." if revision.get("erased_later_blocks")
+                    else "."))
     if child and result.get("undo_available"):
         text += f' undo_build(build_id="{child}") brings the previous version back.'
     elif result.get("undo_unavailable_reason"):

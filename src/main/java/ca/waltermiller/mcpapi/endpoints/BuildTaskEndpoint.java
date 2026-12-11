@@ -20,6 +20,7 @@ import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.arealock.AreaLockException;
 import ca.waltermiller.mcpapi.snapshot.RegionSnapshot;
+import ca.waltermiller.mcpapi.snapshot.RestoreConflicts;
 import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import ca.waltermiller.mcpapi.snapshot.SnapshotRestorer;
 import io.javalin.Javalin;
@@ -542,18 +543,20 @@ public class BuildTaskEndpoint extends APIEndpoint {
         if (!snapshots.exists(buildId, redo)) {
             throw new IllegalArgumentException("No " + action + " snapshot exists for this build");
         }
-        List<Build> conflicts = buildService.findLaterOverlappingBuilds(build, new BoundingBox(
-            bounds.min_x(), bounds.min_y(), bounds.min_z(), bounds.max_x(), bounds.max_y(), bounds.max_z()));
-        if (!conflicts.isEmpty() && !force) {
-            return new RestoreResponse(409, Map.of(
-                "success", false, "code", action + "_conflict",
-                "error", "Later builds overlap this placement and would be erased by " + action + "; pass force=true to restore anyway",
-                "total", conflicts.size(),
-                "builds", conflicts.stream().limit(5).map(b -> Map.of(
-                    "build_id", b.getId().toString(), "name", b.getName(), "status", b.getStatus().name())).toList()));
-        }
         RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(build.getWorld());
         ServerWorld world = worldKey == null ? null : server.getWorld(worldKey);
+        // Per block (by bounding box when the world can't be read): a later build conflicts only if the restore would erase blocks of it that are still standing.
+        RestoreConflicts.Report conflicts = RestoreConflictCheck.check(buildService, snapshots, world, build, bounds,
+            snapshots.load(buildId, redo).orElse(null));
+        if (conflicts.blocking() && !force) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("success", false);
+            body.put("code", action + "_conflict");
+            body.put("error", action + " would erase blocks of " + conflicts.conflicts().size()
+                + " later build(s); pass force=true to restore anyway");
+            body.putAll(conflicts.fields());
+            return new RestoreResponse(409, body);
+        }
         if (world == null) throw new IllegalArgumentException("Unknown world: " + build.getWorld());
         return locks.execute(worldKey.getValue().toString(), bounds, lockId, () -> {
             try {
@@ -574,7 +577,8 @@ public class BuildTaskEndpoint extends APIEndpoint {
                     "success", true, "build_id", buildId.toString(),
                     "status", (redo ? BuildStatus.COMPLETED : BuildStatus.REVERTED).name(),
                     "world", build.getWorld(), "bounds", bounds,
-                    "overwrote_later_builds", force ? conflicts.size() : 0,
+                    "overwrote_later_builds", force ? conflicts.conflicts().size() : 0,
+                    "erased_later_blocks", force ? conflicts.erasedBlocks() : 0,
                     "undo_available", redo, "redo_available", !redo,
                     "message", "Restored the " + action + " snapshot; entities were not changed"));
                 if (build.getParentBuildId() != null) {

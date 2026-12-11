@@ -1510,8 +1510,11 @@ paths:
       description: |
         Restore blocks, air and block entities, saving the current region for redo.
         Entities are unchanged. On success the same build becomes REVERTED and redo is
-        available. Later unreverted builds overlapping the cuboid block the undo
-        (409 `undo_conflict`) unless `force` is true. Force never bypasses area locks.
+        available. Later unreverted builds that would lose standing blocks (checked per
+        block against their saved templates; by bounding box when they have none) block the
+        undo (409 `undo_conflict` with total, builds[{build_id, name, status, basis,
+        erased_blocks, samples}], erased_blocks, unaffected, unaffected_total) unless `force`
+        is true. Force never bypasses area locks.
       operationId: undoBuild
       parameters:
         - $ref: "#/components/parameters/BuildId"
@@ -3492,6 +3495,9 @@ components:
         bounds:
           $ref: "#/components/schemas/AreaBounds"
         overwrote_later_builds: {type: integer}
+        erased_later_blocks:
+          type: integer
+          description: Blocks of later builds erased when clearing the replaced build (forced revisions)
         parent_status:
           type: string
           enum: [SUPERSEDED]
@@ -3500,7 +3506,7 @@ components:
           description: Dry runs only - the overwrite tally against what stands there now
         conflicts:
           type: object
-          description: "Dry runs only - `{total, builds, blocking}`; blocking means a real revision would get 409 without force"
+          description: "Dry runs only - `{total, builds, erased_blocks, unaffected, unaffected_total, blocking}` (builds as in a 409 `undo_conflict`); blocking means a real revision would get 409 without force"
 
     NbtStructureDryRunResponse:
       type: object
