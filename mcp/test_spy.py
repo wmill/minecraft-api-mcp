@@ -174,6 +174,24 @@ def test_reader_new_events_reports_each_file_once(tmp_path):
     assert reader.new_events(seen) == []
 
 
+def test_reader_delivers_start_before_end_in_one_batch(tmp_path):
+    # "end" sorts before "start" by name; a call that finishes within one poll must still
+    # reach the browser start-first, or the viewer drops the end and shows it running.
+    from minecraft_mcp.spy_viewer.app import SpoolReader
+
+    spy = SpoolSpy(tmp_path)
+    reader = SpoolReader(tmp_path)
+    seen = set(reader.event_names())
+    first = spy.start("get_players", {})
+    spy.end(first, "get_players", image_result(), 0.0)
+    second = spy.start("get_entities", {})
+    spy.end(second, "get_entities", image_result(), 0.0)
+    events = reader.new_events(seen)
+    assert [(e["call_id"], e["type"]) for e in events] == [
+        (first, "start"), (first, "end"), (second, "start"), (second, "end"),
+    ]
+
+
 def smooth(spy, dry_run, result, **extra):
     args = {"x1": 0, "z1": 0, "x2": 9, "z2": 9, "method": "pad", "lock_id": "secret", **extra}
     if dry_run is not None:

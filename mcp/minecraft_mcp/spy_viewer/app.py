@@ -27,10 +27,16 @@ class SpoolReader:
         self.dir = Path(directory)
 
     def event_names(self) -> list[str]:
+        """Event file names in delivery order: by call, each call's start before its end.
+
+        Plain name order would put ``-end.json`` before ``-start.json``, so a call that
+        finished within one poll would reach the browser end-first.
+        """
         try:
-            return sorted(e.name for e in self.dir.iterdir() if EVENT_NAME.match(e.name))
+            names = [e.name for e in self.dir.iterdir() if EVENT_NAME.match(e.name)]
         except FileNotFoundError:
             return []
+        return sorted(names, key=lambda n: (n.rsplit("-", 1)[0], n.endswith("-end.json")))
 
     def read(self, name: str) -> dict[str, Any] | None:
         try:
@@ -38,9 +44,14 @@ class SpoolReader:
         except (OSError, ValueError):
             return None
 
-    def recent(self, limit: int = 60) -> list[dict[str, Any]]:
-        """The newest ``limit`` calls, oldest first, with their end event merged in."""
-        names = self.event_names()
+    def recent(self, limit: int = 60, names: list[str] | None = None) -> list[dict[str, Any]]:
+        """The newest ``limit`` calls, oldest first, with their end event merged in.
+
+        ``names`` is a listing from ``event_names()``; give it to build the snapshot from
+        the same listing a stream marks as seen.
+        """
+        if names is None:
+            names = self.event_names()
         starts = [n for n in names if n.endswith("-start.json")][-limit:]
         ends = set(n for n in names if n.endswith("-end.json"))
         calls = []
@@ -100,8 +111,9 @@ def create_app(directory: str | Path) -> Starlette:
         should_stop = getattr(request.app.state, "should_stop", None) or (lambda: False)
 
         async def generate():
-            seen = set(reader.event_names())
-            yield _sse({"type": "snapshot", "calls": reader.recent()})
+            names = reader.event_names()
+            seen = set(names)
+            yield _sse({"type": "snapshot", "calls": reader.recent(names=names)})
             idle = 0.0
             while not should_stop() and not await request.is_disconnected():
                 batch = reader.new_events(seen)

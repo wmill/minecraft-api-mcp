@@ -119,6 +119,7 @@
   const MAX_CALLS = 200;
   const STALE_MS = 10 * 60 * 1000;
   const calls = new Map();          // call_id -> start event with .end
+  const orphanEnds = new Map();     // call_id -> end event whose start hasn't arrived
   let pinned = null;
   let stageKey = null;
 
@@ -226,10 +227,19 @@
       for (const c of ev.calls) calls.set(c.call_id, c);
       stageKey = null;
     } else if (ev.type === "start") {
-      calls.set(ev.call_id, Object.assign({ end: null }, ev));
+      // A repeated start must not wipe an end that already arrived.
+      const prev = calls.get(ev.call_id);
+      const end = (prev && prev.end) || orphanEnds.get(ev.call_id) || null;
+      orphanEnds.delete(ev.call_id);
+      calls.set(ev.call_id, Object.assign({}, ev, { end }));
     } else if (ev.type === "end") {
       const c = calls.get(ev.call_id);
-      if (!c) return;
+      if (!c) {
+        // Start not seen yet: keep the end until it arrives.
+        orphanEnds.set(ev.call_id, ev);
+        while (orphanEnds.size > MAX_CALLS) orphanEnds.delete(orphanEnds.keys().next().value);
+        return;
+      }
       c.end = ev;
     }
     render();
