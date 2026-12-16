@@ -38,9 +38,9 @@ ENV JAVA_OPTS="-Xmx2G -Xms1G -XX:+UseG1GC -XX:+UseStringDeduplication"
 
 # Health check for the API server
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:7070/ || exit 1
+    CMD curl -f http://localhost:7070/api/world/players || exit 1
 
 ENTRYPOINT ["/usr/local/bin/minecraft-entrypoint.sh"]
 
-# Start the Minecraft server
-CMD ["tmux", "new-session", "-s", "minecraft", "java", "-Xmx2G", "-Xms1G", "-jar", "fabric-server-launch.jar", "nogui"]
+# Server command; the entrypoint runs it inside tmux
+CMD ["java", "-Xmx2G", "-Xms1G", "-jar", "fabric-server-launch.jar", "nogui"]

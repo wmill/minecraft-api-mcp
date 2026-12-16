@@ -39,4 +39,19 @@ done
 chown -R minecraft:minecraft "$LIVE_DIR"
 
 cd "$LIVE_DIR"
-exec gosu minecraft "$@"
+
+# The server runs in a detached tmux session so its console can be attached:
+#   docker exec -it -u minecraft minecraft-fabric-server tmux attach
+# This shell stays PID 1 to pass docker's stop signal to Java, which saves the world
+# before exiting. With tmux as PID 1 the server was killed without saving.
+gosu minecraft tmux new-session -d -s minecraft "$@"
+server_pid="$(gosu minecraft tmux list-panes -t minecraft -F '#{pane_pid}')"
+trap 'kill -TERM "$server_pid" 2>/dev/null || true' TERM INT
+
+# Console output for `docker logs`; the server rotates latest.log when it starts.
+tail -n 0 -F "$LIVE_DIR/logs/latest.log" 2>/dev/null &
+
+while kill -0 "$server_pid" 2>/dev/null; do
+    sleep 1 &
+    wait $! || true
+done

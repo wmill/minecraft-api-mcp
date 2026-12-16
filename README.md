@@ -15,18 +15,18 @@ changing terrain.
 
 ![Docker Compose services, network connections, and persistent storage](docs/docker-architecture.svg)
 
-The diagram follows [docker-compose.yml](docker-compose.yml) and [nginx.conf](nginx.conf).
+The diagram follows [docker-compose.yml](docker-compose.yml) and [Caddyfile](Caddyfile).
 The purple services run only when their Compose profiles are enabled. MCP fetches
 NBT artifacts from Starlark and the optional schematic service and sends placements to the Minecraft API.
-For the `schematics` profile, also set `SCHEMATIC_SERVICE_URL=http://schematic-service:7080`
-in the MCP container's environment; Compose currently configures only the Starlark URL.
+Profiles: `schematics` (Elasticsearch and the schematic service), `gateway` (Caddy HTTPS for the
+`veepl.ca` hostnames) and `spy` (live tool call viewer).
 
 # Basics and setup
 
 ## Running locally
 
 For local development, run Fabric directly with Gradle and let your MCP client
-launch the Python MCP server over stdio. The `certbot`, `nginx`, `minecraft`, and
+launch the Python MCP server over stdio. The `minecraft` and
 `mcp` Compose services do not need to be running. You'll need Java 21, uv,
 Python 3.12+, and Docker for PostgreSQL.
 
@@ -173,7 +173,7 @@ docker login ghcr.io  # if not already authenticated
 ```
 
 `dockerPush` prepares the jar and runs `docker buildx bake -f docker-bake.hcl --push`
-for Minecraft, MCP, nginx, and Starlark, tagged under `ghcr.io/wmill` with `latest`.
+for Minecraft, MCP, and Starlark, tagged under `ghcr.io/wmill` with `latest`.
 It pushes directly without loading the finished images into the local image store.
 `./gradlew dockerBake` builds the same targets into the builder cache without
 pushing. Initialize both submodules before building the default images; the Starlark
@@ -204,8 +204,8 @@ docker buildx bake -f docker-bake.hcl --push
 On the x64 server, from its configured Compose directory:
 
 ```bash
-docker compose pull minecraft mcp nginx
-docker compose up -d --no-build minecraft mcp nginx
+docker compose pull minecraft mcp starlark-service
+docker compose up -d --no-build minecraft mcp starlark-service
 ```
 
 Deleting local application images does not require recreating the builder.
@@ -221,6 +221,41 @@ docker buildx prune --builder multiarch --max-used-space 5gb
 The prune command prompts before removing cache and keeps the builder available.
 See Docker's [container builder documentation](https://docs.docker.com/build/builders/drivers/docker-container/)
 and [cache pruning options](https://docs.docker.com/reference/cli/docker/buildx/prune/).
+
+## Demo server
+
+`scripts/deploy.sh [ssh-host] [remote-dir]` (default `veepl.ca`, `/opt/minecraft-mcp-api`) deploys without a
+registry. It builds the mod jar locally, rsyncs the sources and schematic data, and builds the images on the
+server. Run it again to redeploy. The world, database and certificates are in Docker volumes and are kept.
+
+The server needs Docker, ports 80, 443 and 25565 open, DNS for the hostnames in [Caddyfile](Caddyfile), and
+a `.env` in the remote directory:
+
+```bash
+COMPOSE_PROFILES=schematics,spy,gateway
+MCP_TOKEN=...            # openssl rand -hex 16
+BASIC_AUTH_USER=demo
+BASIC_AUTH_HASH='...'    # docker run --rm caddy:2-alpine caddy hash-password --plaintext PASSWORD
+```
+
+After the first deploy, build the schematic index on the server: `curl -X POST http://localhost:7080/index/rebuild`.
+
+Minecraft settings used on the demo server:
+
+- `server.properties` in the `minecraft_data` volume (edit while the container is stopped): `gamemode=creative`,
+  `pause-when-empty-seconds=-1` (staged builds keep ticking with nobody online) and `sync-chunk-writes=false`
+  (on slow VPS disks the default stalls the server and makes shutdown take minutes).
+- Console: `gamerule spawnChunkRadius 8` keeps the area around spawn loaded, so agents can build there with
+  nobody online.
+- PostgreSQL: `alter database minecraft_builds set synchronous_commit = off` for the same slow disk.
+
+- MCP: `https://mcp.veepl.ca/<MCP_TOKEN>/mcp`. The secret path is the only access control.
+- REST API: `https://api.veepl.ca` (basic auth)
+- Spy viewer: `https://spy.veepl.ca` (basic auth)
+- Server console: `docker exec -it -u minecraft minecraft-fabric-server tmux attach` (detach with Ctrl-B D)
+
+`starlark-library/` is copied only on the first deploy, because scripts saved through the server are stored
+there. Copy them back with rsync if you want to commit them.
 
 ## Postgres dev snapshots
 

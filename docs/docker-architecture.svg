@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="980" viewBox="0 0 1200 980" role="img" aria-labelledby="title desc">
   <title id="title">Minecraft Docker Compose architecture</title>
-  <desc id="desc">HTTPS clients connect through nginx to MCP or the Minecraft REST API. MCP calls Minecraft, which persists build tasks in PostgreSQL. Players connect directly to Minecraft. Optional Starlark and schematic services provide artifacts to MCP; schematic search uses Elasticsearch. Certbot shares certificate and challenge volumes with nginx.</desc>
+  <desc id="desc">HTTPS clients connect through Caddy to MCP or the Minecraft REST API. MCP calls Minecraft, which persists build tasks in PostgreSQL. Players connect directly to Minecraft. Optional Starlark and schematic services provide artifacts to MCP; schematic search uses Elasticsearch. The optional spy viewer shows MCP tool calls from a shared volume.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#52657c"/></marker>
     <style>
@@ -33,18 +33,18 @@
   <path d="M960 153V245" class="edge"/>
   <text x="972" y="232" class="label">TCP :25565</text>
 
-  <rect x="75" y="245" width="230" height="140" rx="12" class="node"/>
-  <text x="95" y="277" class="name">nginx</text>
-  <text x="95" y="303" class="body">TLS reverse proxy</text>
-  <text x="95" y="329" class="small">:80 → HTTPS + ACME</text>
-  <text x="95" y="351" class="small">REST routes use Basic Auth</text>
-  <text x="95" y="372" class="small">image: minecraft-api-nginx</text>
+  <rect x="75" y="245" width="230" height="140" rx="12" class="optional"/>
+  <text x="95" y="277" class="name">caddy</text>
+  <text x="95" y="303" class="body">HTTPS gateway</text>
+  <text x="95" y="329" class="small">profile: gateway · automatic TLS</text>
+  <text x="95" y="351" class="small">REST + spy use Basic Auth</text>
+  <text x="95" y="372" class="small">image: caddy:2-alpine</text>
 
   <rect x="450" y="245" width="260" height="140" rx="12" class="node"/>
   <text x="470" y="277" class="name">mcp</text>
   <text x="470" y="303" class="body">Python MCP server</text>
   <text x="470" y="329" class="small">Streamable HTTP · /mcp</text>
-  <text x="470" y="351" class="small">Host also publishes :3737</text>
+  <text x="470" y="351" class="small">Public at /&lt;MCP_TOKEN&gt;/mcp</text>
   <text x="470" y="372" class="small">image: minecraft-mcp</text>
 
   <rect x="820" y="245" width="280" height="140" rx="12" class="node"/>
@@ -69,14 +69,14 @@
   <path d="M960 385V470" class="edge"/>
   <text x="972" y="442" class="label">PostgreSQL :5432</text>
 
-  <rect x="75" y="470" width="230" height="155" rx="12" class="node"/>
-  <text x="95" y="502" class="name">certbot</text>
-  <text x="95" y="528" class="body">Certificate renewal</text>
-  <text x="95" y="554" class="small">Shared with nginx:</text>
-  <text x="95" y="576" class="small">letsencrypt · certbot_www</text>
-  <text x="95" y="607" class="small">image: certbot/certbot:latest</text>
-  <path d="M190 470V385" fill="none" stroke="#52657c" stroke-width="2" stroke-dasharray="3 5"/>
-  <text x="202" y="448" class="label">shared files</text>
+  <rect x="75" y="470" width="230" height="155" rx="12" class="optional"/>
+  <text x="95" y="502" class="name">spy</text>
+  <text x="95" y="528" class="body">Live MCP tool call viewer</text>
+  <text x="95" y="554" class="small">profile: spy</text>
+  <text x="95" y="576" class="small">Reads spy_data written by mcp</text>
+  <text x="95" y="607" class="small">image: minecraft-mcp</text>
+  <path d="M190 385V470" class="edge"/>
+  <text x="202" y="448" class="label">HTTP :7095</text>
 
   <rect x="450" y="470" width="260" height="155" rx="12" class="node"/>
   <text x="470" y="500" class="small">DEFAULT STACK</text>
@@ -100,10 +100,10 @@
   <path d="M710 748H820" class="edge"/>
   <text x="765" y="735" text-anchor="middle" class="label">HTTP :9200</text>
   <path d="M450 355H390V748H450" class="edge dash"/>
-  <text x="402" y="650" class="label">HTTP :7080 *</text>
+  <text x="402" y="650" class="label">HTTP :7080</text>
 
-  <text x="40" y="875" class="body">* Set MCP's SCHEMATIC_SERVICE_URL=http://schematic-service:7080 to enable this connection.</text>
-  <text x="40" y="901" class="small">Compose currently leaves the schematic URL at its localhost default. Starlark's internal URL is already configured.</text>
-  <text x="40" y="928" class="small">Host loopback only: PostgreSQL :5432, schematics :7080, Starlark :7090, Elasticsearch :9200. API :7070 is internal.</text>
-  <text x="40" y="952" class="small">Custom images: ghcr.io/wmill/{minecraft-api-nginx, minecraft-mcp, minecraft-api, minecraft-starlark-service, minecraft-schematic-service}:latest</text>
+  <text x="40" y="875" class="body">Purple services start only when their Compose profile is enabled.</text>
+  <text x="40" y="901" class="small">MCP reports schematic tools as unavailable while the schematics profile is off.</text>
+  <text x="40" y="928" class="small">Host loopback only: MCP :3737, PostgreSQL :5432, schematics :7080, Starlark :7090, Elasticsearch :9200. API :7070 is internal.</text>
+  <text x="40" y="952" class="small">Custom images: ghcr.io/wmill/{minecraft-mcp, minecraft-api, minecraft-starlark-service, minecraft-schematic-service}:latest</text>
 </svg>

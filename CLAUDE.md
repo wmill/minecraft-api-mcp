@@ -591,10 +591,14 @@ The project includes full Docker containerization with PostgreSQL:
 **Services:**
 - `postgres` - PostgreSQL 16 database on port 5432
 - `minecraft` - Fabric server with mod on ports 25565 (game) and 7070 (API)
-- `nginx` - Optional reverse proxy with basic auth support
+- `mcp` - MCP server over streamable HTTP, published on localhost:3737 only
+- `caddy` - Optional HTTPS gateway (`Caddyfile`, `gateway` profile): automatic certificates, MCP behind the secret path `/<MCP_TOKEN>/mcp`, basic auth for the REST API and spy viewer
+- `spy` - Optional spy viewer for the MCP container's tool calls (`spy` profile)
 - `elasticsearch` - Optional schematic search index, enabled by the `schematics` profile
 - `schematic-service` - Optional schematic catalog/NBT service on port 7080, enabled by the `schematics` profile
-- `starlark-service` - Optional Starlark build service on port 7090, enabled by the `starlark` profile (Docker build requires the submodules: `git submodule update --init`)
+- `starlark-service` - Optional Starlark build service on port 7090, part of the default stack (Docker build requires the submodules: `git submodule update --init`)
+
+**Demo server:** `scripts/deploy.sh` builds the mod locally, rsyncs the sources and builds the images on the server (see "Demo server" in README.md).
 
 **Database access:**
 ```bash
