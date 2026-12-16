@@ -19,37 +19,24 @@ services:
       timeout: 5s
       retries: 5
 
-  nginx:
-    build:
-      context: .
-      dockerfile: nginx.Dockerfile
-    image: ghcr.io/wmill/minecraft-api-nginx:latest  # Add this
-    container_name: minecraft-nginx-gateway
+  # HTTPS gateway: gets and renews its own certificates (see Caddyfile).
+  # MCP_TOKEN, BASIC_AUTH_USER and BASIC_AUTH_HASH come from .env.
+  caddy:
+    image: caddy:2-alpine
+    container_name: minecraft-caddy
+    profiles:
+      - gateway
     environment:
-      # Escape $ as $$ so docker-compose does not interpolate.
-      # This is changed on deploy
-      - BASIC_AUTH_HTPASSWD=${HTPASSWD}
+      - MCP_TOKEN=${MCP_TOKEN:-}
+      - BASIC_AUTH_USER=${BASIC_AUTH_USER:-}
+      - BASIC_AUTH_HASH=${BASIC_AUTH_HASH:-}
     ports:
       - "80:80"
       - "443:443"
+      - "443:443/udp"
     volumes:
-      - letsencrypt:/etc/letsencrypt
-      - certbot_www:/var/www/certbot
-    restart: unless-stopped
-
-  certbot:
-    image: certbot/certbot:latest
-    container_name: minecraft-certbot
-    volumes:
-      - letsencrypt:/etc/letsencrypt
-      - certbot_www:/var/www/certbot
-    entrypoint: /bin/sh -c
-    command: |
-      trap exit TERM;
-      while :; do
-        certbot renew --webroot -w /var/www/certbot --quiet;
-        sleep 12h;
-      done
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
     restart: unless-stopped
 
   minecraft:
@@ -80,8 +67,8 @@ services:
       # - MAX_PLAYERS=20
       # - DIFFICULTY=normal
     restart: unless-stopped
-    stdin_open: true
-    tty: true
+    # Time to save the world; the docker default of 10s may be too short
+    stop_grace_period: 90s
     deploy:
       resources:
         limits:
@@ -96,13 +83,33 @@ services:
     image: ghcr.io/wmill/minecraft-mcp:latest
     container_name: minecraft-mcp-server
     ports:
-      - "3737:3737"
+      # Local only: the endpoint has no auth of its own, Caddy adds the secret path
+      - "127.0.0.1:3737:3737"
     environment:
       - BASE_URL=http://minecraft:7070
       - STARLARK_SERVICE_URL=http://starlark-service:7090
+      # Optional: schematic tools report the service unavailable when its profile is off
+      - SCHEMATIC_SERVICE_URL=http://schematic-service:7080
+      # Tool call events for the spy viewer; set SPY_DIR= in .env to turn recording off
+      - SPY_DIR=${SPY_DIR-/spy}
+    volumes:
+      - spy_data:/spy
     depends_on:
       - minecraft
       - starlark-service
+    restart: unless-stopped
+
+  # Live page of MCP tool calls (docs/spy-mode.md), reachable through Caddy only
+  spy:
+    image: ghcr.io/wmill/minecraft-mcp:latest
+    container_name: minecraft-spy
+    profiles:
+      - spy
+    command: ["uv", "run", "minecraft-spy", "--host", "0.0.0.0", "--dir", "/spy"]
+    volumes:
+      - spy_data:/spy:ro
+    depends_on:
+      - mcp
     restart: unless-stopped
 
   elasticsearch:
@@ -170,9 +177,9 @@ volumes:
     driver: local
   minecraft_data:
     driver: local
-  letsencrypt:
+  caddy_data:
     driver: local
-  certbot_www:
+  spy_data:
     driver: local
   schematic_elasticsearch_data:
     driver: local

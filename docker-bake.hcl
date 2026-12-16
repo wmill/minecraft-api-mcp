@@ -1,5 +1,5 @@
 group "default" {
-  targets = ["nginx", "minecraft", "mcp", "starlark-service"]
+  targets = ["minecraft", "mcp", "starlark-service"]
 }
 
 # Opt-in services (compose profile "schematics")
@@ -11,13 +11,6 @@ group "optional" {
 variable "REGISTRY" { default = "ghcr.io/wmill" }
 variable "TAG"      { default = "latest" }
 variable "PLATFORMS" { default = "linux/amd64" }
-
-target "nginx" {
-  context    = "."
-  dockerfile = "nginx.Dockerfile"
-  platforms  = split(",", PLATFORMS)
-  tags       = ["${REGISTRY}/minecraft-api-nginx:${TAG}"]
-}
 
 target "minecraft" {
   context    = "."

@@ -32,7 +32,7 @@
 - `skills/minecraft-http-gateway`: Local Codex skill and helper scripts for using the Minecraft HTTP API.
 - `nbt-gen/`: Generated `.nbt` structures and generation helpers; avoid committing large generated binaries unless required.
 - `bruno/`: Saved HTTP requests for manually exercising the Minecraft, schematic, and Starlark APIs.
-- Root Docker files and `docker-compose.yml`: Minecraft server image, MCP image, PostgreSQL, nginx gateway, and certbot configuration.
+- Root Docker files and `docker-compose.yml`: Minecraft server image, MCP image, PostgreSQL, and the Caddy HTTPS gateway (`Caddyfile`). `scripts/deploy.sh` deploys the demo server.
 
 ## Build, Test, and Development Commands
 - `./download-fabric-server.sh` or `./download-fabric-api-alternative.sh`: Fetch the Fabric server launcher and Fabric API jars when needed.
@@ -42,7 +42,7 @@
 - `./gradlew remapJar`: Build the fat jar and remap it for distribution; this task already depends on `shadowJar`.
 - `./gradlew runServer`: Start the dev Minecraft server with the mod loaded. `./gradlew runClient` starts a client.
 - `docker compose up -d postgres`: Start the local PostgreSQL dependency used by build-task persistence.
-- `docker compose up -d`: Start the composed services. The compose stack includes PostgreSQL, Minecraft, MCP, Starlark, nginx, and certbot.
+- `docker compose up -d`: Start the composed services. The compose stack includes PostgreSQL, Minecraft, MCP, and Starlark; Caddy, the spy viewer, and schematic search are behind the `gateway`, `spy`, and `schematics` profiles.
 - After Java changes, use `./gradlew dockerCompose` to stage the current remapped jar, rebuild local images, and start services. If invoking Compose builds directly, run `./gradlew prepareDocker` first; the Minecraft image consumes `build/docker/mcpapi.jar`.
 - `docker compose --profile schematics up -d elasticsearch schematic-service`: Start schematic search and its Elasticsearch dependency.
 - `docker compose up -d starlark-service`: Start the Starlark build service.
@@ -140,4 +140,4 @@
 - Do not commit schematic source data or Starlark cache artifacts from `schematic-service-data/` or `starlark-service-data/`.
 - Keep PostgreSQL dumps and world undo/redo snapshots out of commits. Preserve both snapshot directions and pending markers when backing up or recovering builds.
 - The Docker stack persists Minecraft and PostgreSQL data in named volumes; `docker compose down -v` deletes that data.
-- nginx supports basic auth through `HTPASSWD`; keep that value out of the repository.
+- Caddy reads `MCP_TOKEN`, `BASIC_AUTH_USER`, and `BASIC_AUTH_HASH` from `.env`; keep those values out of the repository.

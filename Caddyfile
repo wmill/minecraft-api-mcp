@@ -1,0 +1,44 @@
+# HTTPS gateway for the demo server. Certificates are automatic.
+# MCP_TOKEN, BASIC_AUTH_USER and BASIC_AUTH_HASH come from .env via docker-compose.yml.
+
+veepl.ca {
+	redir https://api.veepl.ca{uri}
+}
+
+# Minecraft REST API
+api.veepl.ca {
+	handle /health {
+		respond "healthy" 200
+	}
+
+	handle {
+		basic_auth {
+			{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+		}
+		reverse_proxy minecraft:7070
+	}
+}
+
+# MCP over streamable HTTP: https://mcp.veepl.ca/<MCP_TOKEN>/mcp
+# The secret path is the only access control, since many MCP clients can't send custom headers.
+mcp.veepl.ca {
+	handle /health {
+		respond "healthy" 200
+	}
+
+	handle_path /{$MCP_TOKEN}/* {
+		reverse_proxy mcp:3737
+	}
+
+	handle {
+		respond 404
+	}
+}
+
+# Live viewer of MCP tool calls
+spy.veepl.ca {
+	basic_auth {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+	reverse_proxy spy:7095
+}
