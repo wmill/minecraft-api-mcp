@@ -92,6 +92,8 @@ services:
       - SCHEMATIC_SERVICE_URL=http://schematic-service:7080
       # Tool call events for the spy viewer; set SPY_DIR= in .env to turn recording off
       - SPY_DIR=${SPY_DIR-/spy}
+      # Log client addresses from Caddy's X-Forwarded-For (only Caddy and localhost reach 3737)
+      - FORWARDED_ALLOW_IPS=*
     volumes:
       - spy_data:/spy
     depends_on:
