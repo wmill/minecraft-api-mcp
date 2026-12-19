@@ -1,0 +1,130 @@
+{
+  "author": "Claude",
+  "created_at": "2026-12-19T14:45:53Z",
+  "description": "Large two-ward mountain fortress for a coastal cliff, plus its parts as loadable components. Components: DragonwatchKeep (whole fortress), DragonPlatform (landing disc on a causeway, radius 12-24, extends +X), GreatKeep (furnished five-storey keep, door +Z), RoundTower (ladder tower, door +Z), CurtainWall (walkable, along +X), BarracksHall (door -Z). roof recolours keep and tower roofs (full block id); depth is the local y of a part's walking plane (DragonPlatform: drop + 4; BarracksHall: 1). build() makes the fortress with roof, platform_radius and claws props; pass ground (length 72, width 78 + 2*platform_radius, default 110) so foundations reach the terrain. Entry parts_demo shows one of each part. Fortress placement y is the lower ward's walking plane; the upper ward and platform are 6 higher. Suits a shelf to the west, a ridge about 6 higher to the north-east and a steep drop to water on the east (coast near local x 70-73).",
+  "latest": 2,
+  "name": "dragonwatch_keep",
+  "tags": [
+    "castle",
+    "fortress",
+    "keep",
+    "tower",
+    "wall",
+    "platform",
+    "medieval",
+    "dragon",
+    "cliff",
+    "coastal",
+    "terrain",
+    "components",
+    "large"
+  ],
+  "title": "Dragonwatch Keep (cliffside fortress with dragon platform)",
+  "updated_at": "2026-12-19T14:54:14Z",
+  "versions": [
+    {
+      "artifact_id": "slk_0ac4a44ffea3ec1b",
+      "author": "Claude",
+      "block_count": 71293,
+      "created_at": "2026-12-19T14:45:53Z",
+      "entry": "build",
+      "exports": [],
+      "ground_level": 46,
+      "loads": [],
+      "notes": "Initial version, as placed in build 37749094-fc22-451c-be9d-5953897cab1d",
+      "palette_top": [
+        "minecraft:air",
+        "minecraft:stone_bricks",
+        "minecraft:dark_prismarine",
+        "minecraft:deepslate_tiles",
+        "minecraft:andesite",
+        "minecraft:deepslate_bricks",
+        "minecraft:cracked_stone_bricks",
+        "minecraft:dirt"
+      ],
+      "params": [
+        {
+          "default": null,
+          "name": "ground"
+        }
+      ],
+      "parent": null,
+      "props": {},
+      "root_size": null,
+      "sha256": "ddca444dc2a653b01b10a2b65600f27a317d82fbfc3898bbc76aa175d961ffbb",
+      "signatures": {},
+      "size": [
+        110,
+        102,
+        72
+      ],
+      "version": 1,
+      "y_offset": -46
+    },
+    {
+      "artifact_id": "slk_84ee0a5bef8eda07",
+      "author": "Claude",
+      "block_count": 71293,
+      "created_at": "2026-12-19T14:54:14Z",
+      "entry": "build",
+      "exports": [
+        "DragonPlatform",
+        "RoundTower",
+        "CurtainWall",
+        "GreatKeep",
+        "BarracksHall",
+        "DragonwatchKeep"
+      ],
+      "ground_level": 46,
+      "loads": [],
+      "notes": "Split into loadable components with adjustable sizes and roof colour. Fortress layout unchanged.",
+      "palette_top": [
+        "minecraft:air",
+        "minecraft:stone_bricks",
+        "minecraft:dark_prismarine",
+        "minecraft:deepslate_tiles",
+        "minecraft:andesite",
+        "minecraft:deepslate_bricks",
+        "minecraft:cracked_stone_bricks",
+        "minecraft:dirt"
+      ],
+      "params": [
+        {
+          "default": null,
+          "name": "ground"
+        },
+        {
+          "default": "ROOF",
+          "name": "roof"
+        },
+        {
+          "default": 16,
+          "name": "platform_radius"
+        },
+        {
+          "default": true,
+          "name": "claws"
+        }
+      ],
+      "parent": "dragonwatch_keep@1",
+      "props": {},
+      "root_size": null,
+      "sha256": "56c6f694e198ead907d2530847778ad520b58c7c6b8ba6afd715f06e4bceb348",
+      "signatures": {
+        "BarracksHall": "BarracksHall()",
+        "CurtainWall": "CurtainWall(length=16, height=7, depth=2, ground=None)",
+        "DragonPlatform": "DragonPlatform(radius=16, neck=10, drop=41, claws=True, ground=None)",
+        "DragonwatchKeep": "DragonwatchKeep(ground=None, roof=ROOF, platform_radius=16, claws=True)",
+        "GreatKeep": "GreatKeep(depth=2, roof=ROOF, ground=None)",
+        "RoundTower": "RoundTower(radius=4, height=14, deck=7, depth=2, coned=True, roof=ROOF, walk_openings=(), ground=None)"
+      },
+      "size": [
+        110,
+        102,
+        72
+      ],
+      "version": 2,
+      "y_offset": -46
+    }
+  ]
+}
