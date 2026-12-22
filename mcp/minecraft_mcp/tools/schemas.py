@@ -11,6 +11,7 @@ from ..utils.survey_models import SurveyResult
 from ..utils.access_models import AccessResult
 from .area_locks import AREA_LOCK_TOOLS, LOCK_ID_SCHEMA, LOCK_WRITE_TOOLS
 from .markers import MARKER_TOOLS
+from ..feedback import KINDS, MAX_DETAILS_CHARS, MAX_SUMMARY_CHARS, MAX_TOOLS, REF_KEYS, SEVERITIES
 
 ANCHOR_DESCRIPTION = Placement.model_fields["anchor"].description
 BUILD_NAME_SCHEMA = {"type": "string", "maxLength": 255, "description": BUILD_NAME_DESCRIPTION}
@@ -2807,6 +2808,43 @@ TOOL_SCHEMAS.append(Tool(
     description="Poll a world edit operation. Unknown or expired IDs have unknown outcomes; do not automatically resubmit.",
     inputSchema={"type": "object", "properties": {"operation_id": {"type": "string"}}, "required": ["operation_id"]},
 ))
+
+TOOL_SEND_FEEDBACK = Tool(
+    name="send_feedback",
+    description=(
+        "Send the server operator a note about these tools: a bug, something that worked but was hard "
+        "(friction), a missing capability, wrong or unclear docs, or something that worked well. Use it after "
+        "you had to work around a tool, when an error didn't tell you what to do, or when you needed a feature "
+        "that doesn't exist. Don't send one for ordinary failures you fixed by correcting your own request "
+        "(a Starlark build error, a lock conflict, a bad coordinate). Notes are write-only: nobody replies, "
+        "other agents never see them, so carry on with your task afterwards. Don't include lock_id tokens."
+    ),
+    inputSchema={
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": list(KINDS),
+                     "description": "bug: a tool misbehaved. friction: it worked but was hard or confusing. "
+                                    "missing_feature: you needed something no tool does. docs: a description or "
+                                    "doc was wrong or unclear. praise: something worked notably well."},
+            "summary": {"type": "string", "maxLength": MAX_SUMMARY_CHARS,
+                        "description": "One line: what the note is about."},
+            "details": {"type": "string", "maxLength": MAX_DETAILS_CHARS,
+                        "description": "What you were doing, what happened, what you expected, and the "
+                                       "workaround if you found one. Quote the error text if there was one."},
+            "tools": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_TOOLS,
+                      "description": "Names of the tools the note is about."},
+            "severity": {"type": "string", "enum": list(SEVERITIES),
+                         "description": "blocker: you couldn't finish. annoying: it cost real time. minor."},
+            "refs": {"type": "object", "additionalProperties": False,
+                     "properties": {key: {"type": ["string", "integer"]} for key in REF_KEYS},
+                     "description": "IDs that help reproduce the problem."},
+        },
+        "required": ["kind", "summary"],
+    },
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False,
+                                openWorldHint=False),
+)
+TOOL_SCHEMAS.append(TOOL_SEND_FEEDBACK)
 
 # Placement may remain active beyond the client's polling deadline.
 PENDING_OPERATION_SCHEMA = {

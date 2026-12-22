@@ -35,6 +35,7 @@ from .tools.registry import get_handler
 from .utils.helpers import safe_url, coordinate_info_blurb
 from .utils.formatting import with_text_summary
 from .spy import Spy, make_spy
+from . import feedback
 
 class MinecraftMCPServer:
     """
@@ -53,7 +54,9 @@ class MinecraftMCPServer:
         """
         self.spy = spy if spy is not None else make_spy()
         self.api_base = api_base
-        self.tool_schemas = list(TOOL_SCHEMAS)
+        self.feedback_enabled = feedback.default_store() is not None
+        self.tool_schemas = [tool for tool in TOOL_SCHEMAS
+                             if self.feedback_enabled or tool.name != "send_feedback"]
         self.enabled_tool_names = {tool.name for tool in self.tool_schemas}
         self.server = Server("minecraft-api")
         self.api_client = MinecraftAPIClient(api_base)
@@ -116,8 +119,11 @@ class MinecraftMCPServer:
             except Exception as e:
                 print(f"Tool error: {e}", file=sys.stderr)
                 # Return error as CallToolResult content
+                text = f"Error: {str(e)}"
+                if self.feedback_enabled and feedback.unexpected(name, e, self.enabled_tool_names):
+                    text += "\n\n" + feedback.NUDGE
                 error_result = CallToolResult(
-                    content=[TextContent(type="text", text=f"Error: {str(e)}")],
+                    content=[TextContent(type="text", text=text)],
                     isError=True,
                 )
                 self.spy.end(spy_call, name, error_result, time.monotonic() - started)

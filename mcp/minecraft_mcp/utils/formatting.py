@@ -183,7 +183,11 @@ def format_error_response(error: Exception, context: str = "") -> CallToolResult
     error_text = f"Error connecting to Minecraft API: {str(error)}"
     if context:
         error_text = f"Error {context}: {str(error)}"
-    
+    if isinstance(error, httpx.HTTPStatusError) and error.response.status_code >= 500:
+        from .. import feedback
+        if feedback.default_store() is not None:
+            error_text += "\n\n" + feedback.NUDGE
+
     return CallToolResult(
         content=[TextContent(type="text", text=error_text)]
     )

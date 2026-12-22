@@ -1,6 +1,7 @@
 # config
 .env
 spy-data/
+feedback-data/
 logs/
 snapshots/
 

@@ -57,8 +57,8 @@ SECTIONS: list[tuple[str, list[str], str | None]] = [
       "add_build_task_prefab_ladder", "update_build_task", "delete_build_task", "execute_build", "replay_build",
       "get_build_status", "audit_build", "clone_build", "translate_build"], None),
     ("Effects", ["rain_fire"], None),
-    ("System", ["test_server_connection", "get_coordinate_conventions", "get_operation"],
-     "See [operations and queues](../docs/operations-and-queues.md)."),
+    ("System", ["test_server_connection", "get_coordinate_conventions", "get_operation", "send_feedback"],
+     "See [operations and queues](../docs/operations-and-queues.md) and [agent feedback](../docs/feedback.md)."),
 ]
 
 

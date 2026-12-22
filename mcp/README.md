@@ -133,8 +133,9 @@ See [world render](../docs/world-render.md).
 - `test_server_connection` - Test if the Minecraft server API is running and responding to requests
 - `get_coordinate_conventions` - Get information about the Minecraft coordinate system
 - `get_operation` - Poll a world edit operation.
+- `send_feedback` - Send the server operator a note about these tools: a bug, something that worked but was hard (friction), a missing capability, wrong or unclear docs, or something that worked well.
 
-See [operations and queues](../docs/operations-and-queues.md).
+See [operations and queues](../docs/operations-and-queues.md) and [agent feedback](../docs/feedback.md).
 
 <!-- tools:end -->
 

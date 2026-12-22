@@ -39,6 +39,7 @@ package = true
 [project.scripts]
 minecraft-mcp = "minecraft_mcp.__main__:main"
 minecraft-spy = "minecraft_mcp.spy_viewer:main"
+minecraft-feedback = "minecraft_mcp.feedback:main"
 
 [project.entry-points."mcp.servers"]
 minecraft-mcp = "minecraft_mcp.__main__:main"

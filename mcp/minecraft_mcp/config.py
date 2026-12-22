@@ -19,6 +19,7 @@ class ServerConfig:
     debug: bool
     script_dir: str
     spy_dir: str | None = None
+    feedback_dir: str | None = None
 
 
 def load_config() -> ServerConfig:
@@ -57,6 +58,11 @@ def load_config() -> ServerConfig:
     if spy_dir and not os.path.isabs(spy_dir):
         spy_dir = os.path.normpath(os.path.join(script_dir, spy_dir))
 
+    # Agent feedback log (send_feedback): default <repo>/feedback-data, off when set empty
+    feedback_dir = config.get("FEEDBACK_DIR", "../feedback-data") or None
+    if feedback_dir and not os.path.isabs(feedback_dir):
+        feedback_dir = os.path.normpath(os.path.join(script_dir, feedback_dir))
+
     # Check DEBUG mode
     debug = bool(os.getenv('DEBUG'))
     
@@ -67,6 +73,7 @@ def load_config() -> ServerConfig:
         debug=debug,
         script_dir=script_dir,
         spy_dir=spy_dir,
+        feedback_dir=feedback_dir,
     )
 
 
