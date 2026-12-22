@@ -72,3 +72,6 @@ starlark-service-data/
 
 # antigravity .agents local config
 .agents/
+
+# local notes
+.local_notes/
