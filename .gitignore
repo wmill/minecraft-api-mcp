@@ -74,4 +74,4 @@ starlark-service-data/
 .agents/
 
 # local notes
-.local_notes/
+local_notes/
