@@ -3,7 +3,7 @@
 - Run Python commands from the relevant Python project with `uv run` so the correct environment is used.
 - This repository combines a Minecraft 26.4.1 Fabric mod, a Javalin REST API on port 7070, PostgreSQL-backed build task persistence, a Python MCP server, a Starlark build service, and an optional schematic service.
 - Python projects have independent `pyproject.toml`/`uv.lock` files. Run `uv sync` and `uv run ...` from the project being changed rather than from the repository root.
-- MCP and schematic services require Python 3.12+; the Starlark service requires Python 3.13+. Java targets version 21.
+- MCP and schematic services require Python 3.12+; the Starlark service requires Python 3.13+. Java targets version 25.
 
 ## Project Structure & Module Organization
 - `src/main/java/ca/waltermiller/mcpapi`: Core Fabric mod, `APIServer`, endpoint classes, database layer, and build-task domain.
@@ -16,7 +16,6 @@
 - `src/main/java/ca/waltermiller/mcpapi/terrain`: Terrain sampling, smoothing plans, guarded application, and map rendering; `marker/`: temporary particle outlines and packet-only labels.
 - `src/main/java/ca/waltermiller/mcpapi/access`: Player movement search, vanilla villager path probes, and reachability maps; `survey/PlotFinder`: ranked building-site search.
 - `src/main/java/ca/waltermiller/mcpapi/endpoints/RegionCaptureEndpoint.java` and `snapshot/StructureComposite.java`: Read-only live-world NBT capture and proposed-placement overlays, consumed by MCP `render_region`.
-- `src/client/java/ca/waltermiller/mcpapi`: Optional client entrypoint hooks and client mixins.
 - `src/main/resources`: `fabric.mod.json`, mod assets, and resource metadata.
 - `src/test/java/ca/waltermiller/mcpapi`: JUnit 5 tests for endpoint cores, build-task logic, database config/manager, and utilities.
 - `mcp/`: Python MCP server package (`minecraft_mcp`) that wraps the REST API and optional services as MCP tools; supports stdio, SSE, and streamable HTTP transports.
@@ -30,7 +29,6 @@
 - `docs/`: OpenAPI specifications and guides for area locks, markers, site surveys/plot search, access checks, live-world renders, spy mode, terrain smoothing, operations/queues, and undo/redo/revisions. Keep affected API documentation synchronized with behavior changes.
 - `scripts/`: PostgreSQL snapshot helpers, the disposable-server undo/redo regression harness, and Linux Starlark resource-limit smoke checks.
 - `skills/minecraft-http-gateway`: Local Codex skill and helper scripts for using the Minecraft HTTP API.
-- `nbt-gen/`: Generated `.nbt` structures and generation helpers; avoid committing large generated binaries unless required.
 - `bruno/`: Saved HTTP requests for manually exercising the Minecraft, schematic, and Starlark APIs.
 - Root Docker files and `docker-compose.yml`: Minecraft server image, MCP image, PostgreSQL, and the Caddy HTTPS gateway (`Caddyfile`). `scripts/deploy.sh` deploys the demo server.
 
@@ -51,20 +49,20 @@
 - Spy viewer: from `mcp/`, run `uv run minecraft-spy` and open `http://127.0.0.1:7095`; set `SPY_DIR` for the MCP server and viewer to the same spool directory to enable recording.
 - Schematic service: from `schematic-service/`, run `uv sync`, then `uv run schematic-service` or `uv run uvicorn schematic_service.app:app --host 0.0.0.0 --port 7080`.
 - Starlark service: initialize both submodules from the repository root with `git submodule update --init --recursive`, then from `starlark-service/` run `uv sync`, `uv run starlark-service`, and `uv run pytest`.
-- The service's default pytest paths omit `test_annotate.py` and `test_regions.py`; also run `uv run pytest test_annotate.py test_regions.py` when validating the complete service suite.
+- `uv run pytest` runs the complete service suite, including `test_annotate.py` and `test_regions.py`. Add new test files to `testpaths` in `pyproject.toml`, or they are not collected.
 - Linux Starlark smoke checks: build an image with `docker build -t minecraft-starlark-smoke starlark-service`, then run `docker run --rm -i --memory=3g --ulimit core=0 minecraft-starlark-smoke python - < scripts/verify_starlark_limits.py` from the repository root. This checks normal builds, early rejection, timeout cleanup, and memory enforcement using a temporary cache.
 - Starlark compiler/library: from `starlark-service/starlark-to-nbt/`, run `uv sync --dev` and `uv run pytest`; use `./scripts/rebuild_examples.sh` only when example artifacts need regeneration.
 - Rust compiler changes: from the compiler submodule, run `cargo test --workspace` and `cargo clippy --workspace --all-targets` as well as the relevant Python tests. `uv sync`/`uv run` rebuild the extension after Rust source changes; follow the submodule's pinned toolchain. `uv run pytest -m "not parity"` skips the native-binary golden gate when iterating; the full suite includes it.
 - Root integration smoke test: with the API running at `localhost:7070`, run `uv run ../test_api.py` from `mcp/` to use its dependencies. This script can spawn entities near online players; use a test world.
 - Python MCP tests live in `mcp/`; run `uv run pytest` from that directory or target a focused file such as `uv run pytest test_starlark_tools.py`.
-- Schematic tests: from `schematic-service/`, run `uv sync` and `uv run --with pytest pytest`; pytest is not declared in that project's dependencies.
+- Schematic tests: from `schematic-service/`, run `uv sync` and `uv run --with pytest python -m pytest`; pytest is not declared in that project's dependencies.
 - PostgreSQL backups: run `./scripts/pg_dump_snapshot.sh` from the root. `scripts/pg_restore_snapshot.sh` restores a dump; inspect its options before replacing database state. Dumps default to git-ignored `snapshots/postgres/`.
 
 ## Coding Style & Naming Conventions
 - Java 25; 4-space indentation; keep files ASCII unless the file already requires otherwise.
 - Java packages stay under `ca.waltermiller.mcpapi...`; classes use PascalCase, methods/fields camelCase, constants UPPER_SNAKE.
 - Favor Fabric logging through `McpApiMod.LOGGER` or the logger passed into the local service.
-- All Minecraft world reads/writes that must run on the server thread should use `server.execute()` or the established local endpoint pattern.
+- World reads and writes must run on the server thread. Send them there with `OperationHttp.dispatch(server::execute, work, future)` rather than calling `server.execute()` directly, so shutdown can cancel callbacks that have not started.
 - Keep endpoint handlers small. Prefer service/core classes for validation, coordinate math, build orchestration, and other testable behavior.
 - JSON payloads should follow snake_case in both the HTTP API and the MCP server.
 - Use Java records/DTOs for structured request and response payloads when that matches existing endpoint style.
@@ -96,7 +94,7 @@
 ## Testing Guidelines
 - Add focused JUnit tests under `src/test/java/ca/waltermiller/mcpapi`, mirroring the production package, and name tests `*Test`.
 - Prefer testing pure logic: coordinate calculations, validation, payload transformations, repository/service behavior, and endpoint core classes.
-- Avoid mocking heavy Minecraft runtime classes such as `MinecraftServer` and `ServerWorld` unless an existing test pattern already handles it.
+- Avoid mocking heavy Minecraft runtime classes such as `MinecraftServer` and `ServerLevel` unless an existing test pattern already handles it.
 - Use AssertJ/JUnit 5 patterns already present in the test suite.
 - Database-related tests may require local PostgreSQL; `docker compose up -d postgres` starts the expected service.
 - For manual API checks, document the server state, world seed or relevant coordinates, and sample requests/responses.

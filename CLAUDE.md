@@ -24,7 +24,7 @@ docker compose --profile schematics up -d elasticsearch schematic-service
 curl -X POST http://localhost:7080/index/rebuild   # rebuild schematic search index
 ```
 
-Python projects (`mcp/`, `schematic-service/`, `starlark-service/`): run everything from the project directory with `uv run` (e.g. `uv run pytest`).
+Python projects (`mcp/`, `schematic-service/`, `starlark-service/`): run everything from the project directory with `uv run` (e.g. `uv run pytest`; `schematic-service` does not declare pytest, so there use `uv run --with pytest python -m pytest`).
 
 Database integration tests (`DatabaseIntegrationTest`, `AtomicQueueIntegrationTest`, `ProvenanceIntegrationTest`) only run with the `DB_TEST` env var set, and the latter two require a `DB_NAME` containing `test`. Testing practices: `TESTING.md` (extract pure logic from endpoints; avoid mocking heavy Minecraft classes such as `ServerLevel`/`MinecraftServer`).
 

@@ -26,7 +26,7 @@ uv run minecraft-feedback export --since 2026-12-01
 
 #### Server Core
 - **`server.py`**: `MinecraftMCPServer` class orchestrates tool registration and routing
-- **`__main__.py`**: Entry point supporting stdio and SSE transports
+- **`__main__.py`**: Entry point supporting stdio, SSE and streamable HTTP transports
 - **`config.py`**: Loads configuration from `mcp/.env` or the environment: `BASE_URL` (default `http://localhost:7070`), `SCHEMATIC_SERVICE_URL` (default `http://localhost:7080`), `STARLARK_SERVICE_URL` (default `http://localhost:7090`), `DEBUG`, `SPY_DIR` (spy mode, off when unset), `FEEDBACK_DIR` (agent feedback log, default `<repo>/feedback-data`, off when empty)
 
 #### API Client
