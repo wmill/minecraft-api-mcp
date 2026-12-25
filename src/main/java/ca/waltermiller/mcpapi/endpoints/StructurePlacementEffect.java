@@ -1,13 +1,12 @@
 package ca.waltermiller.mcpapi.endpoints;
 
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.sounds.SoundSource;
 
 /** A bounded, single construction burst. Call on the server thread after placement. */
 public final class StructurePlacementEffect {
@@ -18,14 +17,15 @@ public final class StructurePlacementEffect {
 
     record Point(double x, double y, double z) {}
 
-    public static void emit(ServerWorld world, AreaBounds bounds) {
+    public static void emit(ServerLevel world, AreaBounds bounds) {
         for (Point point : particlePoints(bounds)) {
-            world.spawnParticles(ParticleTypes.SMOKE, point.x(), point.y(), point.z(),
+            world.sendParticles(ParticleTypes.SMOKE, point.x(), point.y(), point.z(),
                 3, 0.1, 0.1, 0.1, 0.01);
         }
-        world.playSound(null, ((double) bounds.min_x() + bounds.max_x() + 1) / 2,
-            bounds.min_y(), ((double) bounds.min_z() + bounds.max_z() + 1) / 2,
-            SoundEvents.BLOCK_STONE_PLACE, SoundCategory.BLOCKS, 0.6f, 1.0f);
+        double x = ((double) bounds.min_x() + bounds.max_x() + 1) / 2;
+        double z = ((double) bounds.min_z() + bounds.max_z() + 1) / 2;
+        Blocks.STONE.defaultBlockState().getSounds(world).placeSound().ifPresent(sound ->
+            world.playSound(null, x, bounds.min_y(), z, sound, SoundSource.BLOCKS, 0.6f, 1.0f));
     }
 
     static List<Point> particlePoints(AreaBounds bounds) {

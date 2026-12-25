@@ -12,10 +12,10 @@ public class PlayersEndpoint extends APIEndpoint {
 
     private void init() {
         app.get("/api/world/players", ctx -> {
-            PlayerInfo[] playerInfos = server.getPlayerManager().getPlayerList().stream()
-                    .map(player -> new PlayerInfo(player.getName().getString(), player.getUuidAsString(),
+            PlayerInfo[] playerInfos = server.getPlayerList().getPlayers().stream()
+                    .map(player -> new PlayerInfo(player.getName().getString(), player.getStringUUID(),
                             new Position(player.getX(), player.getY(), player.getZ()),
-                            new Rotation(player.getYaw(), player.getPitch())))
+                            new Rotation(player.getYRot(), player.getXRot())))
                     .toArray(PlayerInfo[]::new);
             ctx.json(playerInfos);
         });

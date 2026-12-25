@@ -1,40 +1,39 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import net.minecraft.world.entity.PostSpawnProcessor;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.JsonOps;
-import net.minecraft.component.ComponentType;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.attribute.EntityAttributeInstance;
-import net.minecraft.entity.attribute.EntityAttributes;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.mob.CreeperEntity;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.entity.mob.SlimeEntity;
-import net.minecraft.entity.passive.AbstractHorseEntity;
-import net.minecraft.entity.passive.TameableEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryOps;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.village.VillagerData;
-import net.minecraft.village.VillagerDataContainer;
-import net.minecraft.village.VillagerProfession;
-
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Consumer;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.cubemob.Slime;
+import net.minecraft.world.entity.npc.villager.VillagerData;
+import net.minecraft.world.entity.npc.villager.VillagerDataHolder;
+import net.minecraft.world.entity.npc.villager.VillagerProfession;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Builds the {@code afterConsumer} for {@code EntityType.create}: applies {@link SpawnOptions} to a
@@ -43,29 +42,29 @@ import java.util.function.Consumer;
  */
 final class EntityCustomizer {
     /** Variant-like components, tried in order; the first one the entity exposes takes {@code variant}. */
-    private static final List<ComponentType<?>> VARIANT_COMPONENTS = List.of(
-        DataComponentTypes.CAT_VARIANT,
-        DataComponentTypes.WOLF_VARIANT,
-        DataComponentTypes.FROG_VARIANT,
-        DataComponentTypes.PIG_VARIANT,
-        DataComponentTypes.COW_VARIANT,
-        DataComponentTypes.CHICKEN_VARIANT,
-        DataComponentTypes.FOX_VARIANT,
-        DataComponentTypes.PARROT_VARIANT,
-        DataComponentTypes.RABBIT_VARIANT,
-        DataComponentTypes.AXOLOTL_VARIANT,
-        DataComponentTypes.LLAMA_VARIANT,
-        DataComponentTypes.HORSE_VARIANT,
-        DataComponentTypes.MOOSHROOM_VARIANT,
-        DataComponentTypes.SALMON_SIZE,
-        DataComponentTypes.TROPICAL_FISH_PATTERN,
-        DataComponentTypes.VILLAGER_VARIANT);
+    private static final List<DataComponentType<?>> VARIANT_COMPONENTS = List.of(
+        DataComponents.CAT_VARIANT,
+        DataComponents.WOLF_VARIANT,
+        DataComponents.FROG_VARIANT,
+        DataComponents.PIG_VARIANT,
+        DataComponents.COW_VARIANT,
+        DataComponents.CHICKEN_VARIANT,
+        DataComponents.FOX_VARIANT,
+        DataComponents.PARROT_VARIANT,
+        DataComponents.RABBIT_VARIANT,
+        DataComponents.AXOLOTL_VARIANT,
+        DataComponents.LLAMA_VARIANT,
+        DataComponents.HORSE_VARIANT,
+        DataComponents.MOOSHROOM_VARIANT,
+        DataComponents.SALMON_SIZE,
+        DataComponents.TROPICAL_FISH_PATTERN,
+        DataComponents.VILLAGER_VARIANT);
 
-    private static final List<ComponentType<?>> COLOR_COMPONENTS = List.of(
-        DataComponentTypes.SHEEP_COLOR,
-        DataComponentTypes.WOLF_COLLAR,
-        DataComponentTypes.CAT_COLLAR,
-        DataComponentTypes.TROPICAL_FISH_BASE_COLOR);
+    private static final List<DataComponentType<?>> COLOR_COMPONENTS = List.of(
+        DataComponents.SHEEP_COLOR,
+        DataComponents.WOLF_COLLAR,
+        DataComponents.CAT_COLLAR,
+        DataComponents.TROPICAL_FISH_BASE_COLOR);
 
     private EntityCustomizer() {
     }
@@ -95,13 +94,13 @@ final class EntityCustomizer {
 
     static Identifier entityId(String type) {
         Identifier id = Identifier.tryParse(type);
-        if (id == null || !Registries.ENTITY_TYPE.containsId(id)) {
+        if (id == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(id)) {
             throw new IllegalArgumentException("Invalid entity type: " + type);
         }
         return id;
     }
 
-    static <T extends Entity> Consumer<T> of(SpawnOptions options, ServerWorld world, Set<String> ignored) {
+    static <T extends Entity> PostSpawnProcessor<T> of(SpawnOptions options, ServerLevel world, Set<String> ignored) {
         if (options == null) {
             return entity -> {
             };
@@ -109,20 +108,20 @@ final class EntityCustomizer {
         return entity -> apply(entity, options, world, ignored);
     }
 
-    private static void apply(Entity entity, SpawnOptions o, ServerWorld world, Set<String> ignored) {
-        String typeId = Registries.ENTITY_TYPE.getId(entity.getType()).toString();
+    private static void apply(Entity entity, SpawnOptions o, ServerLevel world, Set<String> ignored) {
+        String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
         Ignored skip = option -> ignored.add(option + " (" + typeId + ")");
-        MobEntity mob = entity instanceof MobEntity m ? m : null;
+        Mob mob = entity instanceof Mob m ? m : null;
         LivingEntity living = entity instanceof LivingEntity l ? l : null;
 
         if (o.custom_name != null) {
-            entity.setCustomName(Text.literal(o.custom_name));
+            entity.setCustomName(Component.literal(o.custom_name));
             entity.setCustomNameVisible(o.name_visible == null || o.name_visible);
         } else if (o.name_visible != null) {
             entity.setCustomNameVisible(o.name_visible);
         }
         if (o.glowing != null) {
-            entity.setGlowing(o.glowing);
+            entity.setGlowingTag(o.glowing);
         }
         if (o.silent != null) {
             entity.setSilent(o.silent);
@@ -131,30 +130,30 @@ final class EntityCustomizer {
             entity.setNoGravity(o.no_gravity);
         }
         if (o.invulnerable != null) {
-            entity.setInvulnerable(o.invulnerable);
+            entity.setPermanentlyInvulnerable(o.invulnerable);
         }
         if (o.fire_seconds != null && o.fire_seconds > 0) {
-            entity.setOnFireForTicks(o.fire_seconds * 20);
+            entity.igniteForTicks(o.fire_seconds * 20);
         }
         if (o.yaw != null) {
-            entity.setYaw(o.yaw);
-            entity.setHeadYaw(o.yaw);
+            entity.setYRot(o.yaw);
+            entity.setYHeadRot(o.yaw);
             if (living != null) {
-                living.setBodyYaw(o.yaw);
+                living.setYBodyRot(o.yaw);
             }
         }
         if (o.pitch != null) {
-            entity.setPitch(o.pitch);
+            entity.setXRot(o.pitch);
         }
         if (o.velocity != null) {
-            entity.setVelocity(o.velocity.x, o.velocity.y, o.velocity.z);
+            entity.setDeltaMovement(o.velocity.x, o.velocity.y, o.velocity.z);
         }
 
         if (o.no_ai != null) {
-            if (mob != null) mob.setAiDisabled(o.no_ai); else skip.add("no_ai");
+            if (mob != null) mob.setNoAi(o.no_ai); else skip.add("no_ai");
         }
         if (Boolean.TRUE.equals(o.persistent)) {
-            if (mob != null) mob.setPersistent(); else skip.add("persistent");
+            if (mob != null) mob.setPersistenceRequired(); else skip.add("persistent");
         }
         if (o.baby != null) {
             if (mob != null) mob.setBaby(o.baby);
@@ -164,7 +163,7 @@ final class EntityCustomizer {
         if (o.max_health != null || o.health != null) {
             if (living != null) {
                 if (o.max_health != null) {
-                    EntityAttributeInstance maxHealth = living.getAttributeInstance(EntityAttributes.MAX_HEALTH);
+                    AttributeInstance maxHealth = living.getAttribute(Attributes.MAX_HEALTH);
                     if (maxHealth != null) maxHealth.setBaseValue(o.max_health); else skip.add("max_health");
                 }
                 living.setHealth((float) (o.health != null ? o.health : living.getMaxHealth()));
@@ -181,7 +180,7 @@ final class EntityCustomizer {
                     int seconds = effect.duration_seconds != null ? effect.duration_seconds : EffectSpec.DEFAULT_SECONDS;
                     int amplifier = effect.amplifier != null ? effect.amplifier : 0;
                     boolean particles = effect.particles == null || effect.particles;
-                    living.addStatusEffect(new StatusEffectInstance(effect(effect.id), seconds * 20, amplifier, false, particles));
+                    living.addEffect(new MobEffectInstance(effect(effect.id), seconds * 20, amplifier, false, particles));
                 }
             } else {
                 skip.add("effects");
@@ -195,7 +194,7 @@ final class EntityCustomizer {
             skip.add("color");
         }
         if (o.profession != null || o.villager_level != null) {
-            if (entity instanceof VillagerDataContainer villager) {
+            if (entity instanceof VillagerDataHolder villager) {
                 VillagerData data = villager.getVillagerData();
                 if (o.profession != null) data = data.withProfession(profession(o.profession));
                 if (o.villager_level != null) data = data.withLevel(o.villager_level);
@@ -205,11 +204,11 @@ final class EntityCustomizer {
             }
         }
         if (o.size != null) {
-            if (entity instanceof SlimeEntity slime) slime.setSize(o.size, true); else skip.add("size");
+            if (entity instanceof Slime slime) slime.setSize(o.size, true); else skip.add("size");
         }
         if (o.charged != null) {
-            if (entity instanceof CreeperEntity creeper) {
-                creeper.getDataTracker().set(CreeperEntity.CHARGED, o.charged);
+            if (entity instanceof Creeper creeper) {
+                creeper.getEntityData().set(Creeper.DATA_IS_POWERED, o.charged);
             } else {
                 skip.add("charged");
             }
@@ -219,7 +218,7 @@ final class EntityCustomizer {
         }
     }
 
-    private static void applyEquipment(SpawnOptions o, LivingEntity living, MobEntity mob, Ignored skip) {
+    private static void applyEquipment(SpawnOptions o, LivingEntity living, Mob mob, Ignored skip) {
         if (living == null) {
             skip.add("equipment");
             return;
@@ -230,33 +229,33 @@ final class EntityCustomizer {
                 skip.add("equipment." + entry.getKey());
                 continue;
             }
-            living.equipStack(slot, new ItemStack(item(entry.getValue())));
+            living.setItemSlot(slot, new ItemStack(item(entry.getValue())));
             if (mob != null) {
-                mob.setEquipmentDropChance(slot, Boolean.TRUE.equals(o.drop_equipment) ? 1.0f : 0.0f);
+                mob.setDropChance(slot, Boolean.TRUE.equals(o.drop_equipment) ? 1.0f : 0.0f);
             }
         }
     }
 
-    private static void applyTamedBy(Entity entity, String playerName, ServerWorld world, Ignored skip) {
-        if (!(entity instanceof TameableEntity) && !(entity instanceof AbstractHorseEntity)) {
+    private static void applyTamedBy(Entity entity, String playerName, ServerLevel world, Ignored skip) {
+        if (!(entity instanceof TamableAnimal) && !(entity instanceof AbstractHorse)) {
             skip.add("tamed_by");
             return;
         }
-        ServerPlayerEntity player = world.getServer().getPlayerManager().getPlayer(playerName);
+        ServerPlayer player = world.getServer().getPlayerList().getPlayerByName(playerName);
         if (player == null) {
             throw new IllegalArgumentException("Invalid tamed_by: player '" + playerName + "' is not online");
         }
-        if (entity instanceof TameableEntity tameable) {
-            tameable.setTamedBy(player);
+        if (entity instanceof TamableAnimal tameable) {
+            tameable.tame(player);
         } else {
-            ((AbstractHorseEntity) entity).bondWithPlayer(player);
+            ((AbstractHorse) entity).tameWithName(player);
         }
     }
 
-    private static boolean setFirstComponent(Entity entity, List<ComponentType<?>> candidates, String raw,
-                                             ServerWorld world, String option, String typeId) {
-        RegistryOps<JsonElement> ops = RegistryOps.of(JsonOps.INSTANCE, world.getRegistryManager());
-        for (ComponentType<?> type : candidates) {
+    private static boolean setFirstComponent(Entity entity, List<DataComponentType<?>> candidates, String raw,
+                                             ServerLevel world, String option, String typeId) {
+        RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, world.registryAccess());
+        for (DataComponentType<?> type : candidates) {
             if (entity.get(type) != null) {
                 setComponent(entity, type, raw, ops, option, typeId);
                 return true;
@@ -265,9 +264,9 @@ final class EntityCustomizer {
         return false;
     }
 
-    private static <T> void setComponent(Entity entity, ComponentType<T> type, String raw,
+    private static <T> void setComponent(Entity entity, DataComponentType<T> type, String raw,
                                          RegistryOps<JsonElement> ops, String option, String typeId) {
-        T value = type.getCodecOrThrow().parse(ops, new JsonPrimitive(raw))
+        T value = type.codecOrThrow().parse(ops, new JsonPrimitive(raw))
             .getOrThrow(message -> new IllegalArgumentException(
                 "Invalid " + option + " '" + raw + "' for " + typeId + ": " + message));
         entity.setComponent(type, value);
@@ -275,23 +274,23 @@ final class EntityCustomizer {
 
     private static Item item(String id) {
         Identifier identifier = Identifier.tryParse(id);
-        if (identifier == null || !Registries.ITEM.containsId(identifier)) {
+        if (identifier == null || !BuiltInRegistries.ITEM.containsKey(identifier)) {
             throw new IllegalArgumentException("Invalid item: " + id);
         }
-        return Registries.ITEM.get(identifier);
+        return BuiltInRegistries.ITEM.getValue(identifier);
     }
 
-    private static RegistryEntry<StatusEffect> effect(String id) {
+    private static Holder<MobEffect> effect(String id) {
         return Optional.ofNullable(Identifier.tryParse(id))
-            .flatMap(Registries.STATUS_EFFECT::getEntry)
-            .<RegistryEntry<StatusEffect>>map(entry -> entry)
+            .flatMap(BuiltInRegistries.MOB_EFFECT::get)
+            .<Holder<MobEffect>>map(entry -> entry)
             .orElseThrow(() -> new IllegalArgumentException("Invalid effect: " + id));
     }
 
-    private static RegistryEntry<VillagerProfession> profession(String id) {
+    private static Holder<VillagerProfession> profession(String id) {
         return Optional.ofNullable(Identifier.tryParse(id))
-            .flatMap(Registries.VILLAGER_PROFESSION::getEntry)
-            .<RegistryEntry<VillagerProfession>>map(entry -> entry)
+            .flatMap(BuiltInRegistries.VILLAGER_PROFESSION::get)
+            .<Holder<VillagerProfession>>map(entry -> entry)
             .orElseThrow(() -> new IllegalArgumentException("Invalid profession: " + id));
     }
 

@@ -41,14 +41,14 @@ These tests use Minecraft types (`BlockPos`, `Direction`, `Identifier`) but don'
 ### ⚠️ AVOID: Mocking Heavy Minecraft Classes
 
 **Don't try to mock:**
-- `ServerWorld`
+- `ServerLevel`
 - `MinecraftServer`
 - `WorldChunk`
 - `BlockEntity` (complex ones)
 
 These classes have complex initialization that fails during mocking. You'll see errors like:
 ```
-Cannot instrument class net.minecraft.server.world.ServerWorld
+Cannot instrument class net.minecraft.server.level.ServerLevel
 ```
 
 ### 🎯 BEST PRACTICE: Extract Testable Logic
@@ -195,6 +195,6 @@ Example refactoring workflow:
 - Use parameterized tests for multiple scenarios
 
 **❌ DON'T:**
-- Try to mock `ServerWorld`, `MinecraftServer`, etc.
+- Try to mock `ServerLevel`, `MinecraftServer`, etc.
 - Test endpoint routing directly (test the logic instead)
 - Expect full integration testing without a real server

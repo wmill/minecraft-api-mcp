@@ -1,10 +1,10 @@
 package ca.waltermiller.mcpapi.preview;
 
-import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.minecraft.core.BlockPos;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

@@ -1,14 +1,14 @@
 #!/bin/bash
 
-# Download Fabric Server Launcher and Fabric API for Minecraft 1.21.7
+# Download Fabric Server Launcher and Fabric API for Minecraft 26.4.1
 # This script downloads the required files for the Docker build
 
-FABRIC_SERVER_URL="https://meta.fabricmc.net/v2/versions/loader/1.21.7/0.16.14/1.0.3/server/jar"
+FABRIC_SERVER_URL="https://meta.fabricmc.net/v2/versions/loader/26.4.1/0.20.1/1.1.1/server/jar"
 # Use GitHub releases for more reliable downloads
-FABRIC_API_URL="https://github.com/FabricMC/fabric/releases/download/0.128.1%2B1.21.7/fabric-api-0.128.1%2B1.21.7.jar"
+FABRIC_API_URL="https://github.com/FabricMC/fabric/releases/download/0.170.1%2B26.4.1/fabric-api-0.170.1%2B26.4.1.jar"
 
 FABRIC_SERVER_FILE="mods/fabric-server-launch.jar"
-FABRIC_API_FILE="fabric-api-0.128.1+1.21.7.jar"
+FABRIC_API_FILE="fabric-api-0.170.1+26.4.1.jar"
 
 # Create mods directory if it doesn't exist
 mkdir -p mods

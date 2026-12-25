@@ -247,6 +247,7 @@ def create_app(config: ServiceConfig | None = None) -> FastAPI:
             origin = regions.parse_origin(request.headers.get("x-region-origin"))
             world = regions.parse_world(request.headers.get("x-region-world"))
             size = await asyncio.to_thread(regions.inspect, data, cfg.max_root_volume)
+            data = await asyncio.to_thread(regions.normalize, data)
         except regions.InvalidRegion as exc:
             raise HTTPException(status_code=400, detail=f"invalid_nbt: {exc}") from None
         identifier = regions.region_id(data, origin, world)

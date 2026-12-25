@@ -27,7 +27,7 @@ public final class Palette {
     private static final String[] STRIP_SUFFIXES = {
             "_stairs", "_slab", "_fence_gate", "_fence", "_pressure_plate",
             "_button", "_trapdoor", "_wall_sign", "_sign", "_wall_banner", "_banner", "_wall",
-            "_pane",
+            "_pane", "_shelf",
     };
 
     private static final String[][] SUFFIX_REWRITES = {
@@ -323,6 +323,21 @@ public final class Palette {
         m.put("repeater", "oak_planks");
         m.put("comparator", "oak_planks");
         m.put("chain", "iron_block");
+        m.put("iron_chain", "iron_block");
+        for (String wax : new String[] {"", "waxed_"}) {
+            for (String stage : new String[] {"", "exposed_", "weathered_", "oxidized_"}) {
+                for (String part : new String[] {"bars", "chain", "chest", "lantern", "golem_statue"}) {
+                    m.put(wax + stage + "copper_" + part, "copper_block");
+                }
+                if (!(wax + stage).isEmpty()) m.put(wax + stage + "lightning_rod", "copper_block");
+            }
+        }
+        m.put("poplar_door", "poplar_planks");
+        m.put("poplar_sapling", "orange_poplar_leaves");
+        m.put("sulfur_spike", "sulfur");
+        for (String brick : new String[] {"sulfur", "cinnabar", "polished_calcite", "packed_ice", "snow"}) {
+            m.put(brick + "_brick", brick + "_bricks");
+        }
         m.put("acacia_sapling", "acacia_leaves");
         m.put("oak_sapling", "oak_leaves");
         m.put("spruce_sapling", "spruce_leaves");

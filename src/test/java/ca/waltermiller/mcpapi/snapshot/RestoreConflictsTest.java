@@ -1,13 +1,13 @@
 package ca.waltermiller.mcpapi.snapshot;
 
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
-import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 
 import static org.assertj.core.api.Assertions.*;
 

@@ -1,22 +1,22 @@
 package ca.waltermiller.mcpapi.snapshot;
 
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtInt;
-import net.minecraft.nbt.NbtList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.HashMap;
 import java.util.Map;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
 
 import static org.assertj.core.api.Assertions.*;
 
 class StructureCompositeTest {
     /** Stand-in for BlockState.rotate: turns facing=east into facing=south. */
-    private static NbtCompound turn(NbtCompound entry) {
-        entry.getCompound("Properties").ifPresent(props -> {
-            if ("east".equals(props.getString("facing", ""))) props.putString("facing", "south");
+    private static CompoundTag turn(CompoundTag entry) {
+        entry.getCompound("properties").ifPresent(props -> {
+            if ("east".equals(props.getStringOr("facing", ""))) props.putString("facing", "south");
         });
         return entry;
     }
@@ -24,19 +24,19 @@ class StructureCompositeTest {
     @Test void overlaysTemplateLikeNbtPlacement() {
         // Region 4x2x4: stone floor at y=0, air above; a chest with block-entity data at (1,1,2).
         var region = structure(4, 2, 4, state("minecraft:stone"), state("minecraft:air"), state("minecraft:chest"));
-        NbtList blocks = region.getListOrEmpty("blocks");
+        ListTag blocks = region.getListOrEmpty("blocks");
         for (int x = 0; x < 4; x++) for (int y = 0; y < 2; y++) for (int z = 0; z < 4; z++) {
-            NbtCompound block = block(x, y, z, y == 0 ? 0 : (x == 1 && z == 2 ? 2 : 1));
-            if (x == 1 && y == 1 && z == 2) block.put("nbt", new NbtCompound());
+            CompoundTag block = block(x, y, z, y == 0 ? 0 : (x == 1 && z == 2 ? 2 : 1));
+            if (x == 1 && y == 1 && z == 2) block.put("nbt", new CompoundTag());
             blocks.add(block);
         }
         region.putInt("DataVersion", 4438);
 
         // Template 3x1x1 along +x: planks, east-facing stairs, structure void.
         var stairs = state("minecraft:oak_stairs");
-        var props = new NbtCompound();
+        var props = new CompoundTag();
         props.putString("facing", "east");
-        stairs.put("Properties", props);
+        stairs.put("properties", props);
         var template = structure(3, 1, 1, state("minecraft:oak_planks"), stairs, state("minecraft:structure_void"));
         template.getListOrEmpty("blocks").add(block(0, 0, 0, 0));
         template.getListOrEmpty("blocks").add(block(1, 0, 0, 1));
@@ -46,7 +46,7 @@ class StructureCompositeTest {
         var out = StructureComposite.apply(region, template, 1, 1, 1, "CLOCKWISE_90", StructureCompositeTest::turn);
         var cells = cells(out);
 
-        assertThat(out.getInt("DataVersion", 0)).isEqualTo(4438);
+        assertThat(out.getIntOr("DataVersion", 0)).isEqualTo(4438);
         assertThat(out.getListOrEmpty("blocks").size()).isEqualTo(32);
         assertThat(cells.get("1,1,1")).isEqualTo("minecraft:oak_planks");
         assertThat(cells.get("1,1,2")).isEqualTo("minecraft:oak_stairs[facing=south]");
@@ -54,7 +54,7 @@ class StructureCompositeTest {
         assertThat(cells.get("1,1,3")).isEqualTo("minecraft:air");
         assertThat(cells.get("0,0,0")).isEqualTo("minecraft:stone");
         // The chest the stairs replaced loses its block entity.
-        assertThat(out.getListOrEmpty("blocks").stream().map(e -> (NbtCompound) e).filter(b -> b.contains("nbt")))
+        assertThat(out.getListOrEmpty("blocks").stream().map(e -> (CompoundTag) e).filter(b -> b.contains("nbt")))
             .isEmpty();
         // Palette is deduplicated: stone, air, chest (still listed), planks, stairs.
         assertThat(out.getListOrEmpty("palette").size()).isEqualTo(5);
@@ -78,48 +78,48 @@ class StructureCompositeTest {
         assertThat(StructureComposite.rotate(2, 1, rotation)).containsExactly(x, z);
     }
 
-    private static Map<String, String> cells(NbtCompound structure) {
-        NbtList palette = structure.getListOrEmpty("palette");
+    private static Map<String, String> cells(CompoundTag structure) {
+        ListTag palette = structure.getListOrEmpty("palette");
         Map<String, String> out = new HashMap<>();
-        NbtList blocks = structure.getListOrEmpty("blocks");
+        ListTag blocks = structure.getListOrEmpty("blocks");
         for (int i = 0; i < blocks.size(); i++) {
-            NbtCompound block = blocks.getCompoundOrEmpty(i);
-            NbtList pos = block.getListOrEmpty("pos");
-            NbtCompound state = palette.getCompoundOrEmpty(block.getInt("state", 0));
-            String name = state.getString("Name", "");
-            var props = state.getCompound("Properties");
-            if (props.isPresent()) name += "[facing=" + props.get().getString("facing", "") + "]";
-            out.put(pos.getInt(0, 0) + "," + pos.getInt(1, 0) + "," + pos.getInt(2, 0), name);
+            CompoundTag block = blocks.getCompoundOrEmpty(i);
+            ListTag pos = block.getListOrEmpty("pos");
+            CompoundTag state = palette.getCompoundOrEmpty(block.getIntOr("state", 0));
+            String name = state.getStringOr("id", "");
+            var props = state.getCompound("properties");
+            if (props.isPresent()) name += "[facing=" + props.get().getStringOr("facing", "") + "]";
+            out.put(pos.getIntOr(0, 0) + "," + pos.getIntOr(1, 0) + "," + pos.getIntOr(2, 0), name);
         }
         return out;
     }
 
-    private static NbtCompound structure(int sx, int sy, int sz, NbtCompound... palette) {
-        var nbt = new NbtCompound();
+    private static CompoundTag structure(int sx, int sy, int sz, CompoundTag... palette) {
+        var nbt = new CompoundTag();
         nbt.put("size", ints(sx, sy, sz));
-        var list = new NbtList();
+        var list = new ListTag();
         for (var entry : palette) list.add(entry);
         nbt.put("palette", list);
-        nbt.put("blocks", new NbtList());
+        nbt.put("blocks", new ListTag());
         return nbt;
     }
 
-    private static NbtCompound state(String name) {
-        var nbt = new NbtCompound();
-        nbt.putString("Name", name);
+    private static CompoundTag state(String name) {
+        var nbt = new CompoundTag();
+        nbt.putString("id", name);
         return nbt;
     }
 
-    private static NbtCompound block(int x, int y, int z, int state) {
-        var nbt = new NbtCompound();
+    private static CompoundTag block(int x, int y, int z, int state) {
+        var nbt = new CompoundTag();
         nbt.put("pos", ints(x, y, z));
         nbt.putInt("state", state);
         return nbt;
     }
 
-    private static NbtList ints(int... values) {
-        var list = new NbtList();
-        for (int value : values) list.add(NbtInt.of(value));
+    private static ListTag ints(int... values) {
+        var list = new ListTag();
+        for (int value : values) list.add(IntTag.valueOf(value));
         return list;
     }
 }

@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi;
 
+import ca.waltermiller.mcpapi.snapshot.StructureNbt;
 import ca.waltermiller.mcpapi.buildtask.repository.BuildRepository;
 import ca.waltermiller.mcpapi.buildtask.repository.PostgreSQLBuildRepository;
 import ca.waltermiller.mcpapi.buildtask.repository.PostgreSQLTaskRepository;
@@ -82,7 +83,8 @@ public class APIServer {
         SnapshotStore snapshots = null;
         try {
             snapshots = SnapshotStore.fromEnvironment(
-                server.getRunDirectory() != null ? server.getRunDirectory() : java.nio.file.Path.of(""));
+                server.getServerDirectory() != null ? server.getServerDirectory() : java.nio.file.Path.of(""),
+                nbt -> StructureNbt.upgrade(server.getFixerUpper(), nbt));
         } catch (IllegalArgumentException e) {
             logger.warn("Undo snapshots disabled: {}", e.getMessage());
         }

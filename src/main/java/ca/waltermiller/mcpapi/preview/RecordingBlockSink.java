@@ -1,12 +1,11 @@
 package ca.waltermiller.mcpapi.preview;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * BlockSink that records writes in memory without touching the world.
@@ -17,16 +16,16 @@ import java.util.Map;
  * Insertion order is preserved for downstream consumers that care about task order.
  */
 public final class RecordingBlockSink implements BlockSink {
-    private final ServerWorld world;
+    private final ServerLevel world;
     private final LinkedHashMap<BlockPos, BlockState> placed = new LinkedHashMap<>();
 
-    public RecordingBlockSink(ServerWorld world) {
+    public RecordingBlockSink(ServerLevel world) {
         this.world = world;
     }
 
     @Override
     public boolean setBlockState(BlockPos pos, BlockState state, int flags) {
-        placed.put(pos.toImmutable(), state);
+        placed.put(pos.immutable(), state);
         return true;
     }
 
@@ -40,7 +39,7 @@ public final class RecordingBlockSink implements BlockSink {
     }
 
     @Override
-    public ServerWorld world() {
+    public ServerLevel world() {
         return world;
     }
 

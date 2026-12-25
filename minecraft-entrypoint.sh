@@ -24,6 +24,12 @@ if [ -f "$DIST_DIR/mods/mcpapi.jar" ]; then
     done
 fi
 
+# Same for Fabric API: a jar for an older Minecraft version must not stay next to the current one.
+for old_mod in "$LIVE_DIR"/mods/fabric-api-*.jar; do
+    [ -f "$old_mod" ] || continue
+    [ -f "$DIST_DIR/mods/$(basename "$old_mod")" ] || rm -f "$old_mod"
+done
+
 for mod in "$DIST_DIR"/mods/*.jar; do
     [ -e "$mod" ] || continue
     copy_file "$mod" "$LIVE_DIR/mods/$(basename "$mod")"

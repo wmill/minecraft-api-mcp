@@ -1,7 +1,9 @@
+import javax.inject.Inject
+
 plugins {
-	id 'fabric-loom' version "${loom_version}"
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 	id 'maven-publish'
-	id 'com.github.johnrengelman.shadow' version '8.1.1'
+	id 'com.gradleup.shadow' version '9.6.1'
 }
 
 version = project.mod_version
@@ -35,11 +37,10 @@ loom {
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
-	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
 	// Javalin is a web framework for Java and Kotlin.
 	implementation 'io.javalin:javalin:6.7.0'
@@ -57,11 +58,13 @@ dependencies {
 
 	// Testing dependencies
 	testImplementation 'org.junit.jupiter:junit-jupiter:5.10.1'
-	testImplementation 'org.mockito:mockito-core:5.14.2'
-	testImplementation 'org.mockito:mockito-junit-jupiter:5.14.2'
+	// Gradle 9 no longer supplies the launcher itself
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+	testImplementation 'org.mockito:mockito-core:5.25.0'
+	testImplementation 'org.mockito:mockito-junit-jupiter:5.25.0'
 	testImplementation 'org.assertj:assertj-core:3.24.2'
 	testImplementation 'io.javalin:javalin-testtools:6.7.0'
-	testImplementation 'net.bytebuddy:byte-buddy:1.15.11'
+	testImplementation 'net.bytebuddy:byte-buddy:1.18.17'
 }
 
 processResources {
@@ -73,7 +76,7 @@ processResources {
 }
 
 tasks.withType(JavaCompile).configureEach {
-	it.options.release = 21
+	it.options.release = 25
 	options.debug = true
 	options.compilerArgs << "-g"
 }
@@ -94,8 +97,8 @@ java {
 	// If you remove this line, sources will not be generated.
 	withSourcesJar()
 
-	sourceCompatibility = JavaVersion.VERSION_21
-	targetCompatibility = JavaVersion.VERSION_21
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
 }
 
 jar {
@@ -115,11 +118,8 @@ shadowJar {
 	}
 }
 
-remapJar {
-	inputFile = shadowJar.archiveFile
-	dependsOn shadowJar
-	archiveClassifier = 'fat-remapped'
-}
+// Minecraft is not obfuscated since 26.1, so the fat jar ships as built (no remapJar).
+assemble.dependsOn shadowJar
 
 // configure the maven publication
 publishing {
@@ -140,14 +140,20 @@ publishing {
 }
 
 // Docker tasks using Gradle exec
+// Project.exec was removed in Gradle 9; doFirst/doLast blocks use this instead.
+interface InjectedExecOps {
+	@Inject
+	ExecOperations getExecOps()
+}
+def execOps = objects.newInstance(InjectedExecOps).execOps
 def dockerImageName = "minecraft-fabric-server"
 def dockerFileName = "minecraft.Dockerfile"
 
-// Stage exactly the current remapped fat jar; never glob old versions in build/libs.
+// Stage exactly the current fat jar; never glob old versions in build/libs.
 def prepareDocker = tasks.register('prepareDocker', Sync) {
 	group = 'docker'
-	description = 'Build and stage the remapped fat jar for Docker and Bake'
-	from(tasks.named('remapJar').flatMap { it.archiveFile })
+	description = 'Build and stage the fat jar for Docker and Bake'
+	from(tasks.named('shadowJar').flatMap { it.archiveFile })
 	into(layout.buildDirectory.dir('docker'))
 	rename { 'mcpapi.jar' }
 }
@@ -186,11 +192,11 @@ task dockerRun(type: Exec) {
 	
 	doFirst {
 		// Stop and remove existing container if it exists
-		exec {
+		execOps.exec {
 			commandLine 'docker', 'stop', 'minecraft-fabric-server'
 			ignoreExitValue = true
 		}
-		exec {
+		execOps.exec {
 			commandLine 'docker', 'rm', 'minecraft-fabric-server'
 			ignoreExitValue = true
 		}
@@ -210,7 +216,7 @@ task dockerStop(type: Exec) {
 	commandLine 'docker', 'stop', 'minecraft-fabric-server'
 	
 	doLast {
-		exec {
+		execOps.exec {
 			commandLine 'docker', 'rm', 'minecraft-fabric-server'
 			ignoreExitValue = true
 		}

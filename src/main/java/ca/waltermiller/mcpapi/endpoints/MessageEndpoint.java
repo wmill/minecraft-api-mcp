@@ -4,10 +4,9 @@ import ca.waltermiller.mcpapi.operation.OperationHttp;
 import ca.waltermiller.mcpapi.operation.OperationRegistry;
 
 import io.javalin.Javalin;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-
+import net.minecraft.server.level.ServerPlayer;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -31,20 +30,20 @@ public class MessageEndpoint extends APIEndpoint {
             
             OperationHttp.dispatch(server::execute, () -> {
                 try {
-                    Text messageText = Text.literal(req.message());
-                    int playerCount = server.getPlayerManager().getPlayerList().size();
+                    Component messageText = Component.literal(req.message());
+                    int playerCount = server.getPlayerList().getPlayers().size();
                     
                     if (playerCount == 0) {
-                        future.complete(server.getPlayerManager().getPlayerList().size());
+                        future.complete(server.getPlayerList().getPlayers().size());
                         return;
                     }
                     
                     // Send to all players
-                    for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-                        player.sendMessage(messageText, req.action_bar());
+                    for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                        player.sendSystemMessage(messageText, req.action_bar());
                     }
                     
-                    future.complete(server.getPlayerManager().getPlayerList().size());
+                    future.complete(server.getPlayerList().getPlayers().size());
                 } catch (Exception e) {
                     future.completeExceptionally(e);
                 }
@@ -65,7 +64,7 @@ public class MessageEndpoint extends APIEndpoint {
                 ctx.json(Map.of(
                     "success", true,
                     "message", "Message sent to all players",
-                    "player_count", server.getPlayerManager().getPlayerList().size()
+                    "player_count", server.getPlayerList().getPlayers().size()
                 ));
             } catch (TimeoutException e) {
                 ctx.status(500).json(Map.of("error", "Timeout waiting for broadcast"));
@@ -83,14 +82,14 @@ public class MessageEndpoint extends APIEndpoint {
             
             OperationHttp.dispatch(server::execute, () -> {
                 try {
-                    ServerPlayerEntity player = null;
+                    ServerPlayer player = null;
                     
                     // Find player by UUID or name
                     if (req.uuid() != null) {
                         UUID playerUuid = UUID.fromString(req.uuid());
-                        player = server.getPlayerManager().getPlayer(playerUuid);
+                        player = server.getPlayerList().getPlayer(playerUuid);
                     } else if (req.name() != null) {
-                        player = server.getPlayerManager().getPlayer(req.name());
+                        player = server.getPlayerList().getPlayerByName(req.name());
                     }
                     
                     if (player == null) {
@@ -98,10 +97,10 @@ public class MessageEndpoint extends APIEndpoint {
                         return;
                     }
                     
-                    Text messageText = Text.literal(req.message());
-                    player.sendMessage(messageText, req.action_bar());
+                    Component messageText = Component.literal(req.message());
+                    player.sendSystemMessage(messageText, req.action_bar());
                     
-                    future.complete(server.getPlayerManager().getPlayerList().size());
+                    future.complete(server.getPlayerList().getPlayers().size());
                 } catch (Exception e) {
                     future.completeExceptionally(e);
                 }

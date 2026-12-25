@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.snapshot.StructureNbt;
 import ca.waltermiller.mcpapi.access.PlayerAccessSearch.Box;
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.endpoints.AccessCheckEndpoint.BuildArea;
@@ -8,16 +9,15 @@ import ca.waltermiller.mcpapi.endpoints.RegionCaptureRequest.RegionException;
 import ca.waltermiller.mcpapi.snapshot.RegionSnapshot;
 import io.javalin.Javalin;
 import ca.waltermiller.mcpapi.snapshot.StructureComposite;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtHelper;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtSizeTracker;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.BlockRotation;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.world.Heightmap;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.levelgen.Heightmap;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -51,7 +51,7 @@ public final class RegionCaptureEndpoint {
         List<Map<String, Integer>> missingChunks(AreaBounds bounds);
         byte[] capture(AreaBounds bounds) throws IOException;
         /** The capture with {@code template} overlaid as NBT placement at {@code proposal} would write it. */
-        byte[] composite(AreaBounds bounds, NbtCompound template, RegionCaptureRequest.Proposal proposal) throws IOException;
+        byte[] composite(AreaBounds bounds, CompoundTag template, RegionCaptureRequest.Proposal proposal) throws IOException;
         /** The highest non-air block Y in the region's columns (any height), or {@link Integer#MIN_VALUE} if none. */
         default int surfaceTop(AreaBounds bounds) { return Integer.MIN_VALUE; }
     }
@@ -66,9 +66,9 @@ public final class RegionCaptureEndpoint {
     public RegionCaptureEndpoint(Javalin app, MinecraftServer server) {
         this(app, server::execute, name -> {
             var key = WorldResolver.resolveWorldKey(name);
-            ServerWorld world = key == null ? null : server.getWorld(key);
+            ServerLevel world = key == null ? null : server.getLevel(key);
             if (world == null) throw new RegionException(400, "invalid_request", "Unknown world: " + name);
-            return new WorldRegion(key.getValue().toString(), world.getBottomY(), world.getTopYInclusive(),
+            return new WorldRegion(key.identifier().toString(), world.getMinY(), world.getMaxY(),
                 new RegionReader() {
                     @Override public List<Map<String, Integer>> missingChunks(AreaBounds bounds) {
                         return RegionSnapshot.missingChunks(world, bounds);
@@ -82,22 +82,22 @@ public final class RegionCaptureEndpoint {
                         int top = Integer.MIN_VALUE;
                         for (int x = bounds.min_x(); x <= bounds.max_x(); x++) {
                             for (int z = bounds.min_z(); z <= bounds.max_z(); z++) {
-                                top = Math.max(top, world.getTopY(Heightmap.Type.WORLD_SURFACE, x, z) - 1);
+                                top = Math.max(top, world.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1);
                             }
                         }
                         return top;
                     }
 
-                    @Override public byte[] composite(AreaBounds bounds, NbtCompound template,
+                    @Override public byte[] composite(AreaBounds bounds, CompoundTag template,
                                                       RegionCaptureRequest.Proposal proposal) throws IOException {
-                        // Through the template manager so older structures are data-fixed like a real placement.
-                        NbtCompound current = server.getStructureTemplateManager().createTemplate(template)
-                            .writeNbt(new NbtCompound());
-                        BlockRotation rotation = BlockRotation.valueOf(proposal.rotation());
+                        // Upgraded and normalized through a template, like a real placement.
+                        CompoundTag current = StructureNbt.load(StructureNbt.upgrade(server.getFixerUpper(), template))
+                            .save(new CompoundTag());
+                        Rotation rotation = Rotation.valueOf(proposal.rotation());
                         return compress(StructureComposite.apply(RegionSnapshot.capture(world, bounds), current,
                             proposal.x() - bounds.min_x(), proposal.y() - bounds.min_y(), proposal.z() - bounds.min_z(),
-                            proposal.rotation(), entry -> NbtHelper.fromBlockState(
-                                NbtHelper.toBlockState(Registries.BLOCK, entry).rotate(rotation))));
+                            proposal.rotation(), entry -> NbtUtils.writeBlockState(
+                                NbtUtils.readBlockState(BuiltInRegistries.BLOCK, entry).rotate(rotation))));
                     }
                 });
         }, RegionCaptureRequest.maxVolumeFromEnv());
@@ -138,7 +138,7 @@ public final class RegionCaptureEndpoint {
             try {
                 var file = ctx.uploadedFile("nbt_file");
                 if (file == null) throw new RegionException(400, "invalid_request", "Upload the structure as nbt_file");
-                NbtCompound template;
+                CompoundTag template;
                 try (var content = file.content()) { template = readTemplate(content.readAllBytes()); }
                 Map<String, String> form = new HashMap<>();
                 ctx.formParamMap().forEach((name, values) -> {
@@ -237,28 +237,28 @@ public final class RegionCaptureEndpoint {
     }
 
     /** Gzipped or plain structure NBT, under a decompressed size cap. */
-    static NbtCompound readTemplate(byte[] data) {
+    static CompoundTag readTemplate(byte[] data) {
         try {
             var input = new ByteArrayInputStream(data);
-            var tracker = NbtSizeTracker.of(MAX_TEMPLATE_BYTES);
+            var tracker = NbtAccounter.create(MAX_TEMPLATE_BYTES);
             return data.length >= 2 && data[0] == (byte) 0x1F && data[1] == (byte) 0x8B
                 ? NbtIo.readCompressed(input, tracker)
-                : NbtIo.readCompound(new DataInputStream(input), tracker);
+                : NbtIo.read(new DataInputStream(input), tracker);
         } catch (IOException | RuntimeException e) {
             throw new RegionException(400, "invalid_structure", "nbt_file is not readable structure NBT: " + e.getMessage());
         }
     }
 
-    static int[] templateSize(NbtCompound template) {
+    static int[] templateSize(CompoundTag template) {
         var size = template.getListOrEmpty("size");
-        int[] out = {size.getInt(0, 0), size.getInt(1, 0), size.getInt(2, 0)};
+        int[] out = {size.getIntOr(0, 0), size.getIntOr(1, 0), size.getIntOr(2, 0)};
         if (size.size() != 3 || out[0] <= 0 || out[1] <= 0 || out[2] <= 0) {
             throw new RegionException(400, "invalid_structure", "nbt_file has no positive size");
         }
         return out;
     }
 
-    private static byte[] compress(NbtCompound nbt) throws IOException {
+    private static byte[] compress(CompoundTag nbt) throws IOException {
         var out = new ByteArrayOutputStream();
         NbtIo.writeCompressed(nbt, out);
         return out.toByteArray();

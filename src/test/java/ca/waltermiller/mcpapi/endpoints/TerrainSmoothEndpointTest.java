@@ -7,7 +7,6 @@ import ca.waltermiller.mcpapi.terrain.TerrainAccess;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javalin.Javalin;
-import net.minecraft.nbt.NbtCompound;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +18,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.nbt.CompoundTag;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -39,7 +39,7 @@ class TerrainSmoothEndpointTest {
 
         public void clearVegetation(int x, int y, int z) { writes.add("clear"); }
         public void setTerrain(int x, int y, int z, String blockId) { writes.add(blockId == null ? "air" : blockId); }
-        public NbtCompound capture(AreaBounds bounds) { return null; }
+        public CompoundTag capture(AreaBounds bounds) { return null; }
     }
 
     private final ObjectMapper json = new ObjectMapper();

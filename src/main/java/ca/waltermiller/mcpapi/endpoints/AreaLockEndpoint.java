@@ -87,8 +87,8 @@ public final class AreaLockEndpoint {
 
     private static String world(MinecraftServer server, String value) {
         var key = WorldResolver.resolveWorldKey(value);
-        if (key == null || server.getWorld(key) == null) throw new IllegalArgumentException("Unknown world: " + value);
-        return key.getValue().toString();
+        if (key == null || server.getLevel(key) == null) throw new IllegalArgumentException("Unknown world: " + value);
+        return key.identifier().toString();
     }
 
     private static void respond(Context ctx, Executor executor, Supplier<Object> operation) throws Exception {

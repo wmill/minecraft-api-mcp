@@ -44,10 +44,10 @@ final class PlacementBounds {
     static AreaBounds of(DoorRequest req) {
         var facing = PrefabEndpointCore.parseHorizontalDirection(req.facing);
         if (facing == null || req.width <= 0) throw new IllegalArgumentException("Invalid door facing or width");
-        var lateral = facing.rotateYClockwise();
+        var lateral = facing.getClockWise();
         return box(req.start_x, req.start_y, req.start_z,
-            add(req.start_x, lateral.getOffsetX() * (req.width - 1)), add(req.start_y, 1),
-            add(req.start_z, lateral.getOffsetZ() * (req.width - 1)));
+            add(req.start_x, lateral.getStepX() * (req.width - 1)), add(req.start_y, 1),
+            add(req.start_z, lateral.getStepZ() * (req.width - 1)));
     }
 
     static AreaBounds of(StairRequest req) {

@@ -1,13 +1,13 @@
 package ca.waltermiller.mcpapi.snapshot;
 
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
-import net.minecraft.nbt.NbtCompound;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
+import net.minecraft.nbt.CompoundTag;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -19,7 +19,7 @@ class SnapshotStoreTest {
     void saveLoadDeleteRoundTrip() throws Exception {
         var store = new SnapshotStore(dir.resolve("nested"), 100);
         UUID id = UUID.randomUUID();
-        NbtCompound nbt = new NbtCompound();
+        CompoundTag nbt = new CompoundTag();
         nbt.putInt("DataVersion", 4438);
         nbt.putString("marker", "terrain");
 
@@ -28,7 +28,7 @@ class SnapshotStoreTest {
 
         assertThat(store.exists(id)).isTrue();
         assertThat(store.load(id)).hasValueSatisfying(loaded ->
-            assertThat(loaded.getString("marker", "")).isEqualTo("terrain"));
+            assertThat(loaded.getStringOr("marker", "")).isEqualTo("terrain"));
         try (var files = Files.list(dir.resolve("nested"))) {
             assertThat(files.map(p -> p.getFileName().toString())).containsExactly(id + ".nbt");
         }
@@ -42,11 +42,11 @@ class SnapshotStoreTest {
     void templatesAndRevisionBasesAreSeparateFiles() throws Exception {
         var store = new SnapshotStore(dir, 100);
         UUID id = UUID.randomUUID();
-        NbtCompound undo = new NbtCompound();
+        CompoundTag undo = new CompoundTag();
         undo.putString("marker", "undo");
-        NbtCompound template = new NbtCompound();
+        CompoundTag template = new CompoundTag();
         template.putString("marker", "template");
-        NbtCompound base = new NbtCompound();
+        CompoundTag base = new CompoundTag();
         base.putString("marker", "base");
 
         assertThat(store.templateExists(id)).isFalse();
@@ -55,9 +55,9 @@ class SnapshotStoreTest {
         store.saveTemplate(id, template);
         store.saveBase(id, base);
 
-        assertThat(store.loadTemplate(id)).hasValueSatisfying(n -> assertThat(n.getString("marker", "")).isEqualTo("template"));
-        assertThat(store.loadBase(id)).hasValueSatisfying(n -> assertThat(n.getString("marker", "")).isEqualTo("base"));
-        assertThat(store.load(id)).hasValueSatisfying(n -> assertThat(n.getString("marker", "")).isEqualTo("undo"));
+        assertThat(store.loadTemplate(id)).hasValueSatisfying(n -> assertThat(n.getStringOr("marker", "")).isEqualTo("template"));
+        assertThat(store.loadBase(id)).hasValueSatisfying(n -> assertThat(n.getStringOr("marker", "")).isEqualTo("base"));
+        assertThat(store.load(id)).hasValueSatisfying(n -> assertThat(n.getStringOr("marker", "")).isEqualTo("undo"));
         try (var files = Files.list(dir)) {
             assertThat(files.map(p -> p.getFileName().toString()))
                 .containsExactlyInAnyOrder(id + ".nbt", id + ".template.nbt", id + ".base.nbt");

@@ -1,5 +1,5 @@
-# Use Eclipse Temurin JRE 21 (OpenJDK)
-FROM eclipse-temurin:21-jre
+# Use Eclipse Temurin JRE 25 (OpenJDK)
+FROM eclipse-temurin:25-jre
 
 # fontconfig + DejaVu: the terrain map renderer (java.awt) draws coordinate and contour labels
 RUN apt-get update && apt-get install -y curl gosu tmux fontconfig fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
@@ -19,8 +19,8 @@ COPY mods/fabric-server-launch.jar /opt/minecraft-dist/fabric-server-launch.jar
 # Staged by ./gradlew prepareDocker from remapJar (including shadow dependencies).
 COPY build/docker/mcpapi.jar /opt/minecraft-dist/mods/mcpapi.jar
 
-# Copy Fabric API and other mods from mods directory (excluding server launcher)
-COPY mods/fabric-api-*.jar /opt/minecraft-dist/mods/
+# Pinned: mods/ may still hold a Fabric API for an older Minecraft version
+COPY mods/fabric-api-0.170.1+26.4.1.jar /opt/minecraft-dist/mods/
 
 # Copy server configuration files
 COPY server.properties eula.txt /opt/minecraft-dist/

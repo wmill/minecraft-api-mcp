@@ -38,9 +38,9 @@ public final class PlotSearchEndpoint {
     public PlotSearchEndpoint(Javalin app, MinecraftServer server, AreaLockService locks, SurveyOccupancy occupancy) {
         this(app, server::execute, name -> {
             var key = WorldResolver.resolveWorldKey(name);
-            var world = key == null ? null : server.getWorld(key);
+            var world = key == null ? null : server.getLevel(key);
             if (world == null) throw new IllegalArgumentException("Unknown world: " + name);
-            return new WorldTerrain(key.getValue().toString(), new WorldSurveyTerrain(world));
+            return new WorldTerrain(key.identifier().toString(), new WorldSurveyTerrain(world));
         }, locks, occupancy);
     }
 

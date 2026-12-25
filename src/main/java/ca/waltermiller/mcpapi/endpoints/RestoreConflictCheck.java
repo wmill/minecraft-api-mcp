@@ -8,18 +8,17 @@ import ca.waltermiller.mcpapi.buildtask.service.BuildService;
 import ca.waltermiller.mcpapi.snapshot.RegionSnapshot;
 import ca.waltermiller.mcpapi.snapshot.RestoreConflicts;
 import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
-import net.minecraft.block.BlockState;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.structure.StructurePlacementData;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.BlockPos;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 
 /**
  * Per-block check of what restoring {@code restoreTo} over {@code bounds} would erase of builds recorded after
@@ -28,8 +27,8 @@ import java.util.Map;
 final class RestoreConflictCheck {
     private RestoreConflictCheck() {}
 
-    static RestoreConflicts.Report check(BuildService builds, SnapshotStore snapshots, ServerWorld world, Build build,
-                                         AreaBounds bounds, NbtCompound restoreTo) throws Exception {
+    static RestoreConflicts.Report check(BuildService builds, SnapshotStore snapshots, ServerLevel world, Build build,
+                                         AreaBounds bounds, CompoundTag restoreTo) throws Exception {
         List<Build> found = builds.findLaterOverlappingBuilds(build, new BoundingBox(bounds.min_x(), bounds.min_y(),
             bounds.min_z(), bounds.max_x(), bounds.max_y(), bounds.max_z()));
         List<RestoreConflicts.Later> later = new ArrayList<>();
@@ -44,7 +43,7 @@ final class RestoreConflictCheck {
         }
         Map<BlockPos, String> restored = new HashMap<>();
         for (Map.Entry<BlockPos, BlockState> entry : RegionSnapshot.states(restoreTo, bounds).entrySet()) {
-            restored.put(entry.getKey(), Registries.BLOCK.getId(entry.getValue().getBlock()).toString());
+            restored.put(entry.getKey(), BuiltInRegistries.BLOCK.getKey(entry.getValue().getBlock()).toString());
         }
         return RestoreConflicts.check(bounds, later, pos -> RegionSnapshot.blockId(world, pos),
             pos -> restored.getOrDefault(pos, "minecraft:air"));
@@ -58,7 +57,7 @@ final class RestoreConflictCheck {
             if (placement == null || placement.type() != TaskType.NBT_STRUCTURE) return null;
             var template = snapshots.loadTemplate(other.getId()).orElse(null);
             if (template == null) return null;
-            var data = new StructurePlacementData().setRotation(BlockRotation.valueOf(placement.rotation()));
+            var data = new StructurePlaceSettings().setRotation(Rotation.valueOf(placement.rotation()));
             return RegionSnapshot.templateBlocks(template, new BlockPos(placement.x(), placement.y(), placement.z()), data);
         } catch (Exception e) {
             // Task-queue builds, unreadable records or templates: fall back to the bounding box.
