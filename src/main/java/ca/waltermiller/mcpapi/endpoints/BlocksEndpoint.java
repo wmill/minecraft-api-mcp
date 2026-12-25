@@ -54,7 +54,7 @@ public class BlocksEndpoint extends APIEndpoint {
         });
 
         // get a chunk of blocks, payload will be a JSON object with the chunk coordinates and size to grab
-        // response will be a three-dimensional array of block values
+        // response will be a three-dimensional array of block values, plus the text of any signs in it
         app.post("/api/world/blocks/chunk", ctx -> {
             ChunkRequest req = ctx.bodyAsClass(ChunkRequest.class);
             respond(ctx, core.getChunk(req), WRITE_TIMEOUT_SECONDS, "chunk operation",
@@ -64,7 +64,8 @@ public class BlocksEndpoint extends APIEndpoint {
                     "world", result.world(),
                     "start_position", result.startPosition(),
                     "size", result.size(),
-                    "blocks", result.blocks()
+                    "blocks", result.blocks(),
+                    "signs", result.signs()
                 ));
         });
 

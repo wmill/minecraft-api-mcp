@@ -5,14 +5,19 @@ import ca.waltermiller.mcpapi.preview.BlockSink;
 import ca.waltermiller.mcpapi.preview.WorldBlockSink;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SignText;
+import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -153,6 +158,7 @@ public class BlocksEndpointCore {
             try {
                 // Create 3D array to hold block data
                 BlockData[][][] blocks = new BlockData[request.size_x][request.size_y][request.size_z];
+                List<SignData> signs = new ArrayList<>();
                 
                 // Iterate through the requested chunk area
                 for (int x = 0; x < request.size_x; x++) {
@@ -166,6 +172,9 @@ public class BlocksEndpointCore {
                             
                             // Convert to BlockData format
                             blocks[x][y][z] = BlockData.fromBlockState(blockState);
+                            if (blockState.hasBlockEntity() && world.getBlockEntity(pos) instanceof SignBlockEntity sign) {
+                                signs.add(SignData.of(pos, sign));
+                            }
                         }
                     }
                 }
@@ -176,7 +185,7 @@ public class BlocksEndpointCore {
                 Map<String, Integer> startPosition = Map.of("x", request.start_x, "y", request.start_y, "z", request.start_z);
                 Map<String, Integer> size = Map.of("x", request.size_x, "y", request.size_y, "z", request.size_z);
                 
-                future.complete(new ChunkResult(true, null, worldKey.identifier().toString(), startPosition, size, blocks));
+                future.complete(new ChunkResult(true, null, worldKey.identifier().toString(), startPosition, size, blocks, signs, 500));
                 
             } catch (Exception e) {
                 logger.error("Error getting chunk data", e);
@@ -444,8 +453,20 @@ public class BlocksEndpointCore {
 record BlockSetResult(boolean success, String error, int blocksSet, int blocksSkipped, String world, @com.fasterxml.jackson.annotation.JsonIgnore int failureStatus) implements OperationResult {
     BlockSetResult(boolean success, String error, int blocksSet, int blocksSkipped, String world) { this(success, error, blocksSet, blocksSkipped, world, 500); }
 }
-record ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks, @com.fasterxml.jackson.annotation.JsonIgnore int failureStatus) implements OperationResult {
-    ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks) { this(success, error, world, startPosition, size, blocks, 500); }
+record ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks, List<SignData> signs, @com.fasterxml.jackson.annotation.JsonIgnore int failureStatus) implements OperationResult {
+    ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks) { this(success, error, world, startPosition, size, blocks, List.of(), 500); }
+    ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks, int failureStatus) { this(success, error, world, startPosition, size, blocks, List.of(), failureStatus); }
+}
+/** Text of one sign (standing, wall or hanging); each side is its lines top to bottom. */
+record SignData(int x, int y, int z, List<String> front_lines, List<String> back_lines) {
+    static SignData of(BlockPos pos, SignBlockEntity sign) {
+        return new SignData(pos.getX(), pos.getY(), pos.getZ(),
+            lines(sign.getText(SignTextSlot.FRONT)), lines(sign.getText(SignTextSlot.BACK)));
+    }
+
+    static List<String> lines(SignText text) {
+        return text.getMessages(false).stream().map(Component::getString).toList();
+    }
 }
 record FillResult(boolean success, String error, int blocksSet, int blocksFailed, int totalBlocks, String world, Map<String, Map<String, Integer>> boxBounds, @com.fasterxml.jackson.annotation.JsonIgnore int failureStatus) implements OperationResult {
     FillResult(boolean success, String error, int blocksSet, int blocksFailed, int totalBlocks, String world, Map<String, Map<String, Integer>> boxBounds) { this(success, error, blocksSet, blocksFailed, totalBlocks, world, boxBounds, 500); }

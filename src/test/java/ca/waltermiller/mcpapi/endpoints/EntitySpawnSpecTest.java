@@ -3,6 +3,7 @@ package ca.waltermiller.mcpapi.endpoints;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
@@ -32,6 +33,12 @@ class EntitySpawnSpecTest {
     @Test
     void plainRequestStillValidates() {
         assertThat(EntitySpawnSpec.validate(request("minecraft:zombie"))).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-549,-548.5", "10,10.5", "0,0.5", "-549.5,-549.5", "10.5,10.5", "10.25,10.25"})
+    void wholeCoordinatesAreCentredAndFractionalOnesKept(double requested, double expected) {
+        assertThat(EntitySpawnSpec.centred(requested)).isEqualTo(expected);
     }
 
     @Test

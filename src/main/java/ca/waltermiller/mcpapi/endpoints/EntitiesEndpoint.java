@@ -74,8 +74,8 @@ public class EntitiesEndpoint extends APIEndpoint {
                     List<double[]> offsets = EntitySpawnSpec.scatterOffsets(count, EntitySpawnSpec.spread(req), new Random());
                     List<Map<String, Object>> results = new ArrayList<>();
                     for (double[] offset : offsets) {
-                        double x = req.x + 0.5 + offset[0];
-                        double z = req.z + 0.5 + offset[1];
+                        double x = EntitySpawnSpec.centred(req.x) + offset[0];
+                        double z = EntitySpawnSpec.centred(req.z) + offset[1];
                         Entity root = createWithPassengers(world, entityType, req.options, x, req.y, z, ignored);
                         if (!world.tryAddFreshEntityWithPassengers(root)) {
                             throw new IllegalStateException("Failed to spawn " + req.type + " in world");

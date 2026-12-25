@@ -39,6 +39,18 @@ def area_lock_error(error: Exception) -> dict | None:
     return None
 
 
+def server_error_message(error: Exception) -> str | None:
+    """The API's own explanation (`{"error": ...}`) for a failed request, if it sent one."""
+    if not isinstance(error, httpx.HTTPStatusError):
+        return None
+    try:
+        payload = error.response.json()
+    except ValueError:
+        return None
+    message = payload.get("error") if isinstance(payload, dict) else None
+    return message if isinstance(message, str) and message else None
+
+
 def undo_hint(result: dict) -> str:
     """One line describing whether a recorded placement can be undone."""
     if result.get("undo_available") and result.get("build_id"):
@@ -180,9 +192,14 @@ def format_error_response(error: Exception, context: str = "") -> CallToolResult
     if conflict is not None:
         return CallToolResult(isError=True, structuredContent=conflict,
                               content=[TextContent(type="text", text=json.dumps(conflict))])
-    error_text = f"Error connecting to Minecraft API: {str(error)}"
-    if context:
+    message = server_error_message(error)
+    if message:
+        reason = f"{message} (HTTP {error.response.status_code})"
+        error_text = f"Error {context or 'from Minecraft API'}: {reason}"
+    elif context:
         error_text = f"Error {context}: {str(error)}"
+    else:
+        error_text = f"Error connecting to Minecraft API: {str(error)}"
     if isinstance(error, httpx.HTTPStatusError) and error.response.status_code >= 500:
         from .. import feedback
         if feedback.default_store() is not None:

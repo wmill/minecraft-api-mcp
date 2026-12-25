@@ -62,6 +62,7 @@ _SPAWN_OPTION_PROPERTIES = {
         "type": "object",
         "description": "Item id per slot, e.g. {\"mainhand\": \"minecraft:diamond_sword\", \"head\": \"minecraft:carved_pumpkin\"}. "
                        "Slots: mainhand, offhand, head, chest, legs, feet, body (horse/wolf armor), saddle. "
+                       "Armor stands get arms when given a mainhand or offhand item. "
                        "Slots the entity cannot use are reported as ignored.",
         "propertyNames": {"enum": ["mainhand", "offhand", "head", "chest", "legs", "feet", "body", "saddle"]},
         "additionalProperties": {"type": "string"},
@@ -134,7 +135,7 @@ TOOL_SPAWN_ENTITY = Tool(
             },
             "x": {
                 "type": "number",
-                "description": "X coordinate (east positive, west negative)"
+                "description": "X coordinate (east positive, west negative). A whole number means the centre of that block; a fractional one is used exactly"
             },
             "y": {
                 "type": "number", 
@@ -142,7 +143,7 @@ TOOL_SPAWN_ENTITY = Tool(
             },
             "z": {
                 "type": "number",
-                "description": "Z coordinate (south positive, north negative)"
+                "description": "Z coordinate (south positive, north negative). Whole and fractional numbers work as for x"
             },
             "world": {
                 "type": "string",
@@ -233,7 +234,7 @@ TOOL_SET_BLOCKS = Tool(
 
 TOOL_GET_BLOCKS_CHUNK = Tool(
     name="get_blocks_chunk",
-    description="Get a chunk of blocks from the world. Maximum 125 total blocks (e.g., 5x5x5).",
+    description="Get a chunk of blocks from the world. Maximum 125 total blocks (e.g., 5x5x5). Sign text is returned in 'signs' (position, front_lines, back_lines), so use this to read signs.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -1033,7 +1034,7 @@ TOOL_PLACE_TORCH = Tool(
 
 TOOL_PLACE_SIGN = Tool(
     name="place_sign",
-    description="Place a single sign (wall or standing) with custom text on front and back. Supports glowing text.",
+    description="Place a single sign (wall, standing or hanging) with custom text on front and back. Supports glowing text.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -1051,7 +1052,7 @@ TOOL_PLACE_SIGN = Tool(
             },
             "block_type": {
                 "type": "string",
-                "description": "Sign type (e.g., 'minecraft:oak_wall_sign' for wall, 'minecraft:oak_sign' for standing, 'minecraft:birch_wall_sign', etc.)",
+                "description": "Sign type (e.g., 'minecraft:oak_wall_sign' for wall, 'minecraft:oak_sign' for standing, 'minecraft:oak_hanging_sign' under a block, 'minecraft:oak_wall_hanging_sign' on a bracket beside a wall). Hanging signs fit fewer characters per line.",
                 "default": "minecraft:oak_wall_sign"
             },
             "front_lines": {
@@ -1068,12 +1069,12 @@ TOOL_PLACE_SIGN = Tool(
             },
             "facing": {
                 "type": "string",
-                "description": "For wall signs: direction the sign faces OUT from the wall (north/south/east/west). If not provided, auto-detects based on adjacent solid blocks.",
+                "description": "For wall signs: direction the sign faces OUT from the wall (north/south/east/west). Wall hanging signs face along the wall instead, so the wall is to their left or right. If not provided, auto-detects based on adjacent solid blocks.",
                 "enum": ["north", "south", "east", "west"]
             },
             "rotation": {
                 "type": "integer",
-                "description": "For standing signs: rotation angle 0-15 (0=south, 4=west, 8=north, 12=east). Default: 0",
+                "description": "For standing and ceiling hanging signs: rotation angle 0-15 (0=south, 4=west, 8=north, 12=east). Default: 0",
                 "minimum": 0,
                 "maximum": 15,
                 "default": 0
@@ -1666,7 +1667,7 @@ TOOL_ADD_BUILD_TASK_PREFAB_SIGN = Tool(
             },
             "block_type": {
                 "type": "string",
-                "description": "Sign type (e.g., 'minecraft:oak_wall_sign' for wall, 'minecraft:oak_sign' for standing, 'minecraft:birch_wall_sign', etc.)",
+                "description": "Sign type (e.g., 'minecraft:oak_wall_sign' for wall, 'minecraft:oak_sign' for standing, 'minecraft:oak_hanging_sign' under a block, 'minecraft:oak_wall_hanging_sign' on a bracket beside a wall). Hanging signs fit fewer characters per line.",
                 "default": "minecraft:oak_wall_sign"
             },
             "front_lines": {
@@ -1683,12 +1684,12 @@ TOOL_ADD_BUILD_TASK_PREFAB_SIGN = Tool(
             },
             "facing": {
                 "type": "string",
-                "description": "For wall signs: direction the sign faces OUT from the wall (north/south/east/west). If not provided, auto-detects based on adjacent solid blocks.",
+                "description": "For wall signs: direction the sign faces OUT from the wall (north/south/east/west). Wall hanging signs face along the wall instead, so the wall is to their left or right. If not provided, auto-detects based on adjacent solid blocks.",
                 "enum": ["north", "south", "east", "west"]
             },
             "rotation": {
                 "type": "integer",
-                "description": "For standing signs: rotation angle 0-15 (0=south, 4=west, 8=north, 12=east). Default: 0",
+                "description": "For standing and ceiling hanging signs: rotation angle 0-15 (0=south, 4=west, 8=north, 12=east). Default: 0",
                 "minimum": 0,
                 "maximum": 15,
                 "default": 0

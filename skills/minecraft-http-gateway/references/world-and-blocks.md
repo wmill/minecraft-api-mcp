@@ -13,6 +13,8 @@ uv run --project mcp python skills/minecraft-http-gateway/scripts/world_query.py
 uv run --project mcp python skills/minecraft-http-gateway/scripts/world_query.py chunk --start-x 0 --start-y 64 --start-z 0 --size-x 5 --size-y 5 --size-z 5
 ```
 
+The `chunk` response also lists the text of any signs in the box under `signs` (`x`, `y`, `z`, `front_lines`, `back_lines`).
+
 Heightmap requests are capped at 10,000 columns; split larger areas.
 
 Survey a footprint before choosing a build site (read-only; chunks must already be loaded):

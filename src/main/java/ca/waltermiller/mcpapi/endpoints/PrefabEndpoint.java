@@ -94,9 +94,9 @@ public class PrefabEndpoint extends APIEndpoint {
                         "sign_type", result.sign_type(),
                         "glowing", result.glowing()
                     ));
-                    if ("wall".equals(result.sign_type()) && result.facing() != null) {
+                    if (result.facing() != null) {
                         response.put("facing", result.facing());
-                    } else if ("standing".equals(result.sign_type()) && result.rotation() != null) {
+                    } else if (result.rotation() != null) {
                         response.put("rotation", result.rotation());
                     }
                     return response;
@@ -179,11 +179,11 @@ class SignRequest {
     public int x;
     public int y;
     public int z;
-    public String block_type; // e.g., "minecraft:oak_wall_sign", "minecraft:oak_sign", "minecraft:birch_wall_sign"
+    public String block_type; // e.g., "minecraft:oak_wall_sign", "minecraft:oak_sign", "minecraft:oak_hanging_sign", "minecraft:oak_wall_hanging_sign"
     public String[] front_lines; // 0-4 lines of text for front of sign
     public String[] back_lines; // 0-4 lines of text for back of sign (optional)
-    public String facing; // optional for wall signs - "north", "south", "east", "west" - auto-detects if not provided
-    public Integer rotation; // for standing signs - 0-15 (optional, defaults to 0)
+    public String facing; // optional for wall and wall hanging signs - "north", "south", "east", "west" - auto-detects if not provided
+    public Integer rotation; // for standing and ceiling hanging signs - 0-15 (optional, defaults to 0)
     public Boolean glowing; // whether text glows (optional, defaults to false)
 }
 
