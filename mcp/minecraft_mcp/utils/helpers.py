@@ -87,7 +87,7 @@ an origin, so pass it with the default anchor.
 Concurrent building:
 Read the player's location once, then acquire_area_lock for a fixed cuboid before planning.
 Use inclusive bounds and include all clearance, foundations, supports, and rotated structure offsets.
-Pass the returned lock_id on every placement and on execute_build/replay_build. Queue editing and previews do not renew a lock.
+Pass the returned lock_id on every placement. Previews and dry runs do not renew a lock.
 Successful writes renew its idle timeout (15 minutes by default); call update_area_lock during long planning, with optional replacement bounds to resize.
 Keep the original build coordinates when the player moves. Never automatically relocate, reacquire, or omit a token to bypass a conflict.
 release_area_lock when finished; abandoned locks expire. Reservations clear on Minecraft server restart.

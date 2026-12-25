@@ -13,9 +13,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent
 from ..client.minecraft_api import MinecraftAPIClient
 from ..utils.formatting import (
     format_success_response,
-    format_error_response,
-    format_block_counts,
-    format_coordinate_range
+    format_error_response
 )
 
 
@@ -116,55 +114,6 @@ async def handle_get_blocks_chunk(
         return pending_result(pending)
     except Exception as e:
         return format_error_response(e, "getting block chunk")
-
-
-async def handle_fill_box(
-    api_client: MinecraftAPIClient,
-    x1: int,
-    y1: int,
-    z1: int,
-    x2: int,
-    y2: int,
-    z2: int,
-    block_type: str,
-    world: str = None,
-    notify_neighbors: bool = False,
-    **arguments
-) -> CallToolResult:
-    """
-    Fill a cuboid/box with a specific block type between two coordinates.
-
-    Args:
-        api_client: The Minecraft API client
-        x1: First corner X coordinate
-        y1: First corner Y coordinate
-        z1: First corner Z coordinate
-        x2: Second corner X coordinate
-        y2: Second corner Y coordinate
-        z2: Second corner Z coordinate
-        block_type: Block type identifier
-        world: World name (optional)
-        notify_neighbors: Whether to notify neighboring blocks of changes (default: false)
-        **arguments: Additional arguments (ignored)
-
-    Returns:
-        CallToolResult with fill result
-    """
-    try:
-        result = await api_client.fill_box(x1, y1, z1, x2, y2, z2, block_type, world, notify_neighbors)
-
-        if result.get("success"):
-            range_str = format_coordinate_range(x1, y1, z1, x2, y2, z2)
-            response_text = f"✅ Successfully filled {result['blocks_set']} blocks with {block_type} {range_str} in world {result['world']}"
-            return format_success_response(response_text)
-        else:
-            return CallToolResult(
-                content=[TextContent(type="text", text=f"❌ Failed to fill box: {result}")]
-            )
-    except PendingOperation as pending:
-        return pending_result(pending)
-    except Exception as e:
-        return format_error_response(e, "filling box")
 
 
 HEIGHTMAP_GROUP = 10
@@ -380,4 +329,3 @@ def format_terrain_map_summary(result: Dict[str, Any]) -> str:
     if result.get("labels") is False:
         lines.append("⚠️ The server could not draw text, so the images have no labels; use the numbers above.")
     return "\n".join(lines)
-

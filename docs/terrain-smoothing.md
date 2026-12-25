@@ -1,7 +1,7 @@
 # Terrain smoothing
 
 `smooth_terrain` (HTTP `POST /api/world/terrain/smooth`) reshapes a region's natural
-ground for a build site. Use it instead of flattening with `fill_box`: it keeps the
+ground for a build site. Use it instead of flattening with a solid box: it keeps the
 character of the land while removing the noise.
 
 ```json

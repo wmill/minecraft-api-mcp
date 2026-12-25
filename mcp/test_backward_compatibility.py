@@ -46,7 +46,6 @@ def test_tool_names():
         # Block tools
         "set_blocks",
         "get_blocks_chunk",
-        "fill_box",
         "get_heightmap",
         "summarize_heightmap",
         # Message tools
@@ -63,17 +62,6 @@ def test_tool_names():
         "teleport_player",
         "test_server_connection",
         # Build management tools
-        "create_build",
-        "add_build_task",
-        "add_build_task_block_set",
-        "add_build_task_block_fill",
-        "add_build_task_prefab_door",
-        "add_build_task_prefab_stairs",
-        "add_build_task_prefab_window",
-        "add_build_task_prefab_torch",
-        "add_build_task_prefab_sign",
-        "execute_build",
-        "replay_build",
         "query_builds_by_location",
         "get_build_status",
     ]

@@ -17,7 +17,7 @@ The MCP server provides the following tools:
 - `mark_area` - Temporarily highlight an inclusive cuboid with colored particles, a vertical particle column, and an optional floating label.
 - `remove_area_marker` - Remove a temporary area marker by marker_id.
 
-Pass the returned `lock_id` on placement and execute/replay calls. Keep the original coordinates when the player moves. See the [reservation workflow and HTTP contract](../docs/area-locks.md).
+Pass the returned `lock_id` on placement calls. Keep the original coordinates when the player moves. See the [reservation workflow and HTTP contract](../docs/area-locks.md).
 
 ### Players, entities and messages
 
@@ -32,7 +32,6 @@ Pass the returned `lock_id` on placement and execute/replay calls. Keep the orig
 
 - `set_blocks` - Set blocks in the world using a 3D array of block objects with optional block states.
 - `get_blocks_chunk` - Get a chunk of blocks from the world.
-- `fill_box` - Fill a cuboid/box with a specific block type between two coordinates.
 
 ### Terrain and sites
 
@@ -41,7 +40,7 @@ Pass the returned `lock_id` on placement and execute/replay calls. Keep the orig
 - `map_terrain` - First choice for reading a site's terrain.
 - `survey_site` - Survey a chosen footprint in one read-only call: ground below vegetation, elevation/slope, water/lava/vegetation coverage, balanced-grading walking-plane Y and estimated cut/fill, plus reservation and recorded-build ...
 - `find_plot` - Find where to build: rank sites for a width x length footprint inside a search area (up to 65,536 columns, e.g. 256x256) by how much earth must move to level them, skipping water, lava, unresolved ground, recorded ...
-- `smooth_terrain` - Reshape a region's natural ground for a build site instead of flattening it with fill_box.
+- `smooth_terrain` - Reshape a region's natural ground for a build site instead of flattening it with a solid box.
 - `check_access` - Read-only path check for placed structures: can a player walk from a start position (e.g. a road or path outside) to named targets (inside the door, the second floor, a balcony), and which standing areas of a region are ...
 
 See [site survey](../docs/site-survey.md), [terrain smoothing](../docs/terrain-smoothing.md) and [access check](../docs/access-check.md).
@@ -78,7 +77,6 @@ See [site survey](../docs/site-survey.md), [terrain smoothing](../docs/terrain-s
 ### Previews
 
 - `render_region` - See what is actually in the world: render a placed build in context (build_id, widened by a margin so terrain and neighbours show) or any cuboid, with the same renderer as get_starlark_preview.
-- `preview_build` - Render a flat-shaded isometric PNG preview of a build without placing any blocks in the world (dry-run).
 
 See [world render](../docs/world-render.md).
 
@@ -90,6 +88,7 @@ See [world render](../docs/world-render.md).
 - `verify_build` - Check how much of a placed structure is still intact: compares the saved template with the world block by block (block ids only) and reports match %, missing/extra/changed blocks, the most common differences and example ...
 - `revise_build` - Change a placed Starlark or schematic structure in place.
 - `query_builds_by_location` - Find builds that intersect with a specified area.
+- `get_build_status` - Get a recorded build's details, status, bounding box and recorded tasks
 
 `dry_run` on the placement tools reports what would be overwritten without changing the world. See [undo, redo and dry-run](../docs/undo-and-dry-run.md).
 
@@ -101,28 +100,6 @@ See [world render](../docs/world-render.md).
 - `place_torch` - Place a single torch (ground or wall-mounted) at specified coordinates.
 - `place_sign` - Place a single sign (wall, standing or hanging) with custom text on front and back.
 - `place_ladder` - Place a vertical ladder structure at specified coordinates with automatic attachment validation
-
-### Queued build tasks
-
-- `create_build` - Create a new build with metadata for organizing building tasks
-- `add_build_task` - deprecated, use add_build_task_* tools for clearer inputs
-- `add_build_task_single_block_set` - Add a task to place a single block with optional block states to a build queue.
-- `add_build_task_block_set` - Add a BLOCK_SET task to a build queue for placing multiple blocks in a 3D array.
-- `add_build_task_block_fill` - Add a BLOCK_FILL task to a build queue
-- `add_build_task_prefab_door` - Add a PREFAB_DOOR task to a build queue
-- `add_build_task_prefab_stairs` - Add a PREFAB_STAIRS task to a build queue
-- `add_build_task_prefab_window` - Add a PREFAB_WINDOW task to a build queue
-- `add_build_task_prefab_torch` - Add a PREFAB_TORCH task to a build queue
-- `add_build_task_prefab_sign` - Add a PREFAB_SIGN task to a build queue
-- `add_build_task_prefab_ladder` - Add a PREFAB_LADDER task to a build queue
-- `update_build_task` - Update a task's data and/or description.
-- `delete_build_task` - Delete a task from a build queue.
-- `execute_build` - Execute all queued tasks in a build
-- `replay_build` - Replay a completed or failed task build by resetting its tasks and re-executing them.
-- `get_build_status` - Get build details, status, and task information
-- `audit_build` - Audit a build's task queue for common mistakes like stair direction mismatches or fills that overwrite earlier structures
-- `clone_build` - Create a copy of an existing build with a new UUID.
-- `translate_build` - Shift every task in a build by (dx, dy, dz) before execution, to resolve an overlap found by audit_build without re-specifying the whole build.
 
 ### Effects
 
@@ -151,8 +128,8 @@ Each unit equals one block (1 cubic meter in real-world terms).
 
 ## Detailed Features
 
-### Block Fill Operations
-The `fill_box` tool allows you to quickly create large structures by filling rectangular areas with any block type. Simply specify two corner coordinates and the desired block type. The tool automatically handles coordinate ordering and includes safety limits to prevent excessive server load.
+### Fills and Clears
+There is no fill tool. Use `build_starlark_structure` for solid volumes and clears (`carve_region` writes air), which gives dry runs, undo and provenance, and `smooth_terrain` to level ground. `set_blocks` is for small fixes.
 
 ### Terrain Analysis
 The `get_heightmap` tool uses inclusive bounds and returns `heights[x_offset][z_offset]`
@@ -295,22 +272,6 @@ The MCP server can be integrated with various MCP clients depending on the trans
     "size_x": 5,
     "size_y": 5,
     "size_z": 5
-  }
-}
-```
-
-**Fill Box with Blocks:**
-```json
-{
-  "name": "fill_box",
-  "arguments": {
-    "x1": 100,
-    "y1": 64,
-    "z1": 200,
-    "x2": 110,
-    "y2": 70,
-    "z2": 210,
-    "block_type": "minecraft:stone"
   }
 }
 ```

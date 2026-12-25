@@ -12,7 +12,6 @@ from .world import (
 from .blocks import (
     handle_set_blocks,
     handle_get_blocks_chunk,
-    handle_fill_box,
     handle_get_heightmap,
     handle_summarize_heightmap,
     handle_map_terrain
@@ -34,18 +33,6 @@ from .prefabs import (
 )
 
 from .builds import (
-    handle_create_build,
-    handle_add_build_task,
-    handle_add_build_task_block_set,
-    handle_add_build_task_block_fill,
-    handle_add_build_task_prefab_door,
-    handle_add_build_task_prefab_stairs,
-    handle_add_build_task_prefab_window,
-    handle_add_build_task_prefab_torch,
-    handle_add_build_task_prefab_sign,
-    handle_add_build_task_prefab_ladder,
-    handle_execute_build,
-    handle_replay_build,
     handle_query_builds_by_location,
     handle_get_build_status
 )
@@ -74,7 +61,6 @@ __all__ = [
     # Block handlers
     "handle_set_blocks",
     "handle_get_blocks_chunk",
-    "handle_fill_box",
     "handle_get_heightmap",
     "handle_summarize_heightmap",
     "handle_map_terrain",
@@ -90,18 +76,6 @@ __all__ = [
     "handle_place_sign",
     "handle_place_ladder",
     # Build handlers
-    "handle_create_build",
-    "handle_add_build_task",
-    "handle_add_build_task_block_set",
-    "handle_add_build_task_block_fill",
-    "handle_add_build_task_prefab_door",
-    "handle_add_build_task_prefab_stairs",
-    "handle_add_build_task_prefab_window",
-    "handle_add_build_task_prefab_torch",
-    "handle_add_build_task_prefab_sign",
-    "handle_add_build_task_prefab_ladder",
-    "handle_execute_build",
-    "handle_replay_build",
     "handle_query_builds_by_location",
     "handle_get_build_status",
     # System handlers
