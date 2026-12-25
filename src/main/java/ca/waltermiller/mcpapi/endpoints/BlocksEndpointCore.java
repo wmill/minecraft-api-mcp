@@ -383,8 +383,6 @@ record BlockSetResult(boolean success, String error, int blocksSet, int blocksSk
     BlockSetResult(boolean success, String error, int blocksSet, int blocksSkipped, String world, int failureStatus) { this(success, error, blocksSet, blocksSkipped, world, failureStatus, null); }
     BlockSetResult withEdit(BlockEdit edit) { return new BlockSetResult(success, error, blocksSet, blocksSkipped, world, failureStatus, edit); }
 }
-/** What a block set changed: snapshots of only the written cells, relative to the minimum corner of {@code bounds}. */
-record BlockEdit(String world, AreaBounds bounds, int blocks, String mainBlock, CompoundTag before, CompoundTag after) {}
 record ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks, List<SignData> signs, @com.fasterxml.jackson.annotation.JsonIgnore int failureStatus) implements OperationResult {
     ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks) { this(success, error, world, startPosition, size, blocks, List.of(), 500); }
     ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks, int failureStatus) { this(success, error, world, startPosition, size, blocks, List.of(), failureStatus); }

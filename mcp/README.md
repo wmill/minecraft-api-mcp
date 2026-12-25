@@ -82,7 +82,7 @@ See [world render](../docs/world-render.md).
 
 ### Undo, revisions and recorded builds
 
-- `undo_build` - Undo a recorded change (place_nbt_structure, place_schematic, place_starlark_structure, smooth_terrain, set_blocks) by restoring its saved blocks.
+- `undo_build` - Undo a recorded change (place_nbt_structure, place_schematic, place_starlark_structure, smooth_terrain, set_blocks, or a door, stairs, window, torch, sign or ladder tool) by restoring its saved blocks.
 - `redo_build` - Redo an undone build by restoring the region exactly as it was immediately before undo, including edits made before undo.
 - `get_build_source` - Inspect a recorded NBT placement (place_starlark_structure, build_starlark_structure with placement, place_schematic): the Starlark script, props and artifact or the schematic id it came from, where and how it was ...
 - `verify_build` - Check how much of a placed structure is still intact: compares the saved template with the world block by block (block ids only) and reports match %, missing/extra/changed blocks, the most common differences and example ...

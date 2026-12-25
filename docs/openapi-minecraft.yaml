@@ -1927,7 +1927,7 @@ components:
           maxItems: 20
           items: {type: object}
         terrain: {type: object, description: "Terrain-smoothing builds, not counted in total"}
-        edits: {type: object, description: "set_blocks edits, not counted in total"}
+        edits: {type: object, description: "set_blocks and prefab edits, not counted in total"}
 
     SiteSurveyResponse:
       type: object
@@ -2765,6 +2765,15 @@ components:
           type: string
         open:
           type: boolean
+        build_id:
+          type: string
+          format: uuid
+          description: Recorded edit; absent when nothing was recorded
+        undo_available:
+          type: boolean
+        undo_unavailable_reason:
+          type: string
+          enum: [nothing_changed, snapshots_disabled, snapshot_too_large, build_not_recorded, snapshot_write_failed]
 
     StairsRequest:
       type: object
@@ -2808,6 +2817,15 @@ components:
           type: string
         fill_support:
           type: boolean
+        build_id:
+          type: string
+          format: uuid
+          description: Recorded edit; absent when nothing was recorded
+        undo_available:
+          type: boolean
+        undo_unavailable_reason:
+          type: string
+          enum: [nothing_changed, snapshots_disabled, snapshot_too_large, build_not_recorded, snapshot_write_failed]
 
     WindowPaneRequest:
       type: object
@@ -2847,6 +2865,15 @@ components:
           type: string
         waterlogged:
           type: boolean
+        build_id:
+          type: string
+          format: uuid
+          description: Recorded edit; absent when nothing was recorded
+        undo_available:
+          type: boolean
+        undo_unavailable_reason:
+          type: string
+          enum: [nothing_changed, snapshots_disabled, snapshot_too_large, build_not_recorded, snapshot_write_failed]
 
     TorchRequest:
       type: object
@@ -2882,6 +2909,15 @@ components:
           type: boolean
         facing:
           type: string
+        build_id:
+          type: string
+          format: uuid
+          description: Recorded edit; absent when nothing was recorded
+        undo_available:
+          type: boolean
+        undo_unavailable_reason:
+          type: string
+          enum: [nothing_changed, snapshots_disabled, snapshot_too_large, build_not_recorded, snapshot_write_failed]
 
     SignRequest:
       type: object
@@ -2940,6 +2976,15 @@ components:
           type: string
         rotation:
           type: integer
+        build_id:
+          type: string
+          format: uuid
+          description: Recorded edit; absent when nothing was recorded
+        undo_available:
+          type: boolean
+        undo_unavailable_reason:
+          type: string
+          enum: [nothing_changed, snapshots_disabled, snapshot_too_large, build_not_recorded, snapshot_write_failed]
 
     LadderRequest:
       type: object
@@ -2976,6 +3021,15 @@ components:
           $ref: "#/components/schemas/Position3D"
         end_position:
           $ref: "#/components/schemas/Position3D"
+        build_id:
+          type: string
+          format: uuid
+          description: Recorded edit; absent when nothing was recorded
+        undo_available:
+          type: boolean
+        undo_unavailable_reason:
+          type: string
+          enum: [nothing_changed, snapshots_disabled, snapshot_too_large, build_not_recorded, snapshot_write_failed]
 
     # ── Structures ────────────────────────────────────────────────────────────
 

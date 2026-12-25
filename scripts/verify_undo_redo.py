@@ -94,6 +94,55 @@ def main() -> None:
         post("/api/world/blocks/set", expected=400,
              json={"start_x": 0, "start_y": 90, "start_z": 0, "blocks": [[[None] * 16] * 16] * 17})
 
+    def verify_prefabs():
+        """Undo each prefab in turn over a prepared floor and wall, then check nothing but it was touched."""
+        area = dict(start_x=18, start_y=90, start_z=2, size_x=10, size_y=9, size_z=10)
+
+        def region():
+            chunk = post("/api/world/blocks/chunk", json=area)
+            return chunk["blocks"], chunk["signs"]
+
+        def cube(x, y, z, sx, sy, sz, name):
+            return post("/api/world/blocks/set", json={"start_x": x, "start_y": y, "start_z": z, "blocks": [
+                [[{"block_name": f"minecraft:{name}"}] * sz] * sy] * sx})
+
+        cube(18, 90, 2, 10, 9, 10, "air")
+        cube(18, 90, 2, 10, 1, 10, "stone")
+        cube(18, 91, 2, 10, 5, 1, "stone")
+        cube(22, 93, 7, 1, 1, 1, "glowstone")  # in the stairs' clearance
+        at = dict(x=20, y=91, z=3)
+        start = dict(start_x=20, start_y=91, start_z=3)
+        prefabs = {
+            "door": dict(start_x=19, start_y=91, start_z=6, width=2, facing="north", block_type="minecraft:oak_door", double_doors=True),
+            "stairs": dict(start_x=20, start_y=91, start_z=7, end_x=23, end_y=94, end_z=8, block_type="minecraft:stone_bricks",
+                           stair_type="minecraft:oak_stairs", staircase_direction="east", fill_support=True),
+            "window-pane": dict(**start, end_x=24, end_z=3, height=3, block_type="minecraft:glass_pane"),
+            "torch": dict(**at, block_type="minecraft:wall_torch"),
+            "ladder": dict(**at, height=4, block_type="minecraft:ladder", facing="south"),
+            "sign": dict(**at, block_type="minecraft:oak_wall_sign", front_lines=["first"]),
+        }
+        for name, body in prefabs.items():
+            before = region()
+            placed = post(f"/api/world/prefabs/{name}", json=body)
+            assert placed["undo_available"], (name, placed)
+            after = region()
+            assert after != before, name
+            restore(placed["build_id"])
+            assert region() == before, name
+            restore(placed["build_id"], True)
+            assert region() == after, name
+            if name != "sign":
+                restore(placed["build_id"])
+        # New text on the same sign changes no block state, but must still be undoable.
+        before = region()
+        rewritten = post("/api/world/prefabs/sign", json={**prefabs["sign"], "front_lines": ["second"]})
+        assert region()[1][0]["front_lines"][0] == "second"
+        restore(rewritten["build_id"])
+        assert region() == before and before[1][0]["front_lines"][0] == "first"
+        again = post("/api/world/prefabs/sign", json=prefabs["sign"])
+        assert again["undo_unavailable_reason"] == "nothing_changed", again
+        post("/api/world/prefabs/door", expected=400, json={**prefabs["door"], "block_type": "minecraft:stone"})
+
     if args.resume:
         report = json.loads(report_path.read_text())
         restore(report["build_id"], True, json={"force": True})
@@ -105,6 +154,7 @@ def main() -> None:
         return
 
     verify_block_edits()
+    verify_prefabs()
     place("minecraft:dirt", "minecraft:apple")
     baseline = blocks()
     placement = place("minecraft:stone", "minecraft:diamond")
@@ -165,7 +215,7 @@ def main() -> None:
                                      "seed": 104729, "bounds": bounds, "restart_verified": False}, indent=2))
     print("Passed: rotated placement, edits, air, chest inventory, repeated undo/redo, duplicate/concurrent requests,")
     print("area locks, overlap conflicts/force, and pending-recovery blocking,")
-    print("block edits (sparse undo/redo, conflicts, size cap)")
+    print("block edits (sparse undo/redo, conflicts, size cap), prefabs")
     print(f"Build: {build_id}; restart the disposable server and run --resume")
 
 

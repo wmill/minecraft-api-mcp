@@ -174,14 +174,14 @@ public class BuildService {
     }
 
     /**
-     * Records a completed set_blocks edit as a one-task build over the cuboid of its written cells, in the
+     * Records a completed set_blocks or prefab edit as a one-task build over the cuboid of its written cells, in the
      * same task-data shape as an NBT placement so undo/redo reuse its bounds.
      */
     public Build recordBlockEdit(String world, int x, int y, int z, int sizeX, int sizeY, int sizeZ,
-                                 int blocks, String mainBlock) throws SQLException {
+                                 int blocks, String mainBlock, String tool) throws SQLException {
         String label = mainBlock.startsWith("minecraft:") ? mainBlock.substring("minecraft:".length()) : mainBlock;
         Build savedBuild = buildRepository.create(new Build("Block edit: " + label + " (" + blocks
-            + (blocks == 1 ? " block)" : " blocks)"), "Auto-recorded set_blocks edit", world));
+            + (blocks == 1 ? " block)" : " blocks)"), "Auto-recorded " + tool + " edit", world));
 
         ObjectNode taskData = Json.MAPPER.createObjectNode()
             .put("x", x).put("y", y).put("z", z)

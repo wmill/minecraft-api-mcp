@@ -30,7 +30,7 @@ Most endpoints extend the `APIEndpoint` base class; the area lock, area marker, 
 - `EntitiesEndpoint` - List entity types, spawn entities; spawn accepts `count`/`spread` and typed `options` (name, glow, no_ai, gear, effects, variant/color, profession, size, charged creeper, tamed_by, nested passengers) applied via the `EntityType.create` afterConsumer (`EntityCustomizer`, validation in `EntitySpawnSpec`); inapplicable options come back as `ignored`. Creeper `charged` needs the access widener `src/main/resources/mcpapi.accesswidener`
 - `MessageEndpoint` - Send messages to players (broadcast or targeted)
 - `PlayerTeleportEndpoint` - Teleport players to coordinates
-- `PrefabEndpoint` - Place prefab structures: doors, stairs, windows, torches, signs, ladders (core logic in `PrefabEndpointCore`)
+- `PrefabEndpoint` - Place prefab structures: doors, stairs, windows, torches, signs, ladders (core logic in `PrefabEndpointCore`). Writes go through `UndoableBlockSink`, which captures the bounds before the first write; every cell in them that changed becomes a `BLOCK_EDIT` build. Shared with block sets: `BlockEditRecorder`
 - `NBTStructureEndpoint` - Place NBT data structures; snapshots the target cuboid before writing (undo) and supports `dry_run` overwrite reports. Optional `provenance` JSON (Starlark script/props or schematic id, `BuildSource`) is stored with the recorded build and the placed template is saved for verify. Optional `name` labels the recorded build; otherwise `buildtask/service/BuildNames` derives it (a revision keeps a chosen parent name, else "Starlark: <library ref | root component>", "Schematic: <title>" from the provenance, else "NBT: <filename>"), and the response returns it as `build_name`. `replaces_build_id` revises a COMPLETED placement in place (clear to its saved terrain, place, parent becomes `SUPERSEDED`; 409 `revision_conflict` unless `force`). Staged placement: repeated `stage_nbt_file` parts are placed instead of `nbt_file` (which still drives bounds and dry runs) — stage 0 under the snapshot and build record, later stages `stage_delay_ticks` apart via `StagedPlacement` (an `END_SERVER_TICK` scheduler, cancelled on `SERVER_STOPPING`), each re-checking the lock and writing with `UPDATE_ALL`
 - `RainFireEndpoint` - Rain fire effect over a radius
 - `AreaLockEndpoint` - Acquire/renew/resize/release/list area reservations (`/api/area-locks`)
@@ -84,7 +84,7 @@ Top-down terrain maps for LLM site reading (`POST /api/world/blocks/heightmap/ma
 #### Site Survey
 **Location**: `src/main/java/ca/waltermiller/mcpapi/survey/`
 
-`SiteSurvey` (pure measurement; `sampleLoaded` for partly loaded areas), `WorldSurveyTerrain` (column scans from `WORLD_SURFACE`, only already-loaded chunks, max 10,000 columns per survey), `SurveyOccupancy` (overlapping reservations and recorded builds, at most `ENTRY_LIMIT` entries each; terrain-smoothing-only builds go under `builds.terrain` and `set_blocks` edits under `builds.edits`, the caller's own reservation is left out; `buildFootprints` gives task boxes of builds still in the world) and `PlotFinder` (pure plot ranking: prefix-sum rejection, exact grading of survivors, automatic candidate step under a work budget, greedy non-overlapping picks). Never modifies blocks or renews locks. See `docs/site-survey.md`.
+`SiteSurvey` (pure measurement; `sampleLoaded` for partly loaded areas), `WorldSurveyTerrain` (column scans from `WORLD_SURFACE`, only already-loaded chunks, max 10,000 columns per survey), `SurveyOccupancy` (overlapping reservations and recorded builds, at most `ENTRY_LIMIT` entries each; terrain-smoothing-only builds go under `builds.terrain` and `set_blocks`/prefab edits under `builds.edits`, the caller's own reservation is left out; `buildFootprints` gives task boxes of builds still in the world) and `PlotFinder` (pure plot ranking: prefix-sum rejection, exact grading of survivors, automatic candidate step under a work budget, greedy non-overlapping picks). Never modifies blocks or renews locks. See `docs/site-survey.md`.
 
 #### Access Check
 **Location**: `src/main/java/ca/waltermiller/mcpapi/access/`
@@ -102,7 +102,7 @@ Records completed placements as builds with one task each, for undo/redo, revisi
 
 **Task Types:**
 - `BLOCK_SET`, `BLOCK_FILL`, `PREFAB_*` - Written only by the removed queue. Keep the enum values and the `BoundingBox.fromTaskData` parsing: existing rows still count in surveys, `find_plot` and location queries
-- `NBT_STRUCTURE` / `TERRAIN_SMOOTH` / `BLOCK_EDIT` - Auto-recorded direct writes (NBT placement, terrain smoothing, `set_blocks`); snapshot-restorable via undo/redo
+- `NBT_STRUCTURE` / `TERRAIN_SMOOTH` / `BLOCK_EDIT` - Auto-recorded direct writes (NBT placement, terrain smoothing, `set_blocks` and prefabs); snapshot-restorable via undo/redo
 
 **Database Schema:**
 - `builds` table: Build metadata (id, name, description, world, status, timestamps, `parent_build_id` for revisions)

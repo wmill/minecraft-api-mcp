@@ -99,7 +99,7 @@ def overlap_lines(result: dict) -> list[str]:
         lines.append(f"Terrain smoothing under it (expected, not counted above): {_listed(terrain, _build_name)}.")
     edits = builds.get("edits") or {}
     if edits.get("total"):
-        lines.append(f"set_blocks edits inside it (not counted above): {_listed(edits, _build_name)}.")
+        lines.append(f"set_blocks and prefab edits inside it (not counted above): {_listed(edits, _build_name)}.")
     return lines
 
 
@@ -382,7 +382,7 @@ def format_success_with_position(operation: str, entity_type: str, position: Dic
 
 
 def format_success_with_count(operation: str, count: int, item_type: str, 
-                               location: Optional[str] = None) -> CallToolResult:
+                               location: Optional[str] = None, extra_info: Optional[str] = None) -> CallToolResult:
     """
     Format a success response that includes a count.
     
@@ -391,6 +391,7 @@ def format_success_with_count(operation: str, count: int, item_type: str,
         count: Number of items affected
         item_type: Type of items (e.g., "blocks", "doors")
         location: Optional location description
+        extra_info: Optional additional information to append
         
     Returns:
         CallToolResult with formatted success message
@@ -398,6 +399,8 @@ def format_success_with_count(operation: str, count: int, item_type: str,
     text = f"✅ Successfully {operation} {count} {item_type}"
     if location:
         text += f" {location}"
+    if extra_info:
+        text += f"\n{extra_info}"
     
     return CallToolResult(
         content=[TextContent(type="text", text=text)]

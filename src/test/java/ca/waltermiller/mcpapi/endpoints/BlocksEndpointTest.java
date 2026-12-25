@@ -106,7 +106,7 @@ class BlocksEndpointTest {
         var store = new ca.waltermiller.mcpapi.snapshot.SnapshotStore(dir, 1_000);
         var builds = org.mockito.Mockito.mock(ca.waltermiller.mcpapi.buildtask.service.BuildService.class);
         var build = new ca.waltermiller.mcpapi.buildtask.model.Build("Block edit", "", "minecraft:overworld");
-        when(builds.recordBlockEdit("minecraft:overworld", 4, 60, 8, 3, 1, 2, 5, "minecraft:stone")).thenReturn(build);
+        when(builds.recordBlockEdit("minecraft:overworld", 4, 60, 8, 3, 1, 2, 5, "minecraft:stone", "set_blocks")).thenReturn(build);
         var edit = new BlockEdit("minecraft:overworld", new ca.waltermiller.mcpapi.arealock.AreaBounds(4, 60, 8, 6, 60, 9),
             5, "minecraft:stone", new net.minecraft.nbt.CompoundTag(), new net.minecraft.nbt.CompoundTag());
         var done = new BlockSetResult(true, null, 5, 1, "minecraft:overworld");

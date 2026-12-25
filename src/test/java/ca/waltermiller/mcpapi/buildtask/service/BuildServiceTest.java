@@ -180,8 +180,9 @@ class BuildServiceTest {
     @Test
     void blockEditsAreUndoableButNotRevisable() throws Exception {
         when(buildRepository.create(any())).thenAnswer(i -> i.getArgument(0));
-        Build edit = buildService.recordBlockEdit("minecraft:overworld", 1, 64, 2, 3, 1, 4, 2, "minecraft:oak_door");
+        Build edit = buildService.recordBlockEdit("minecraft:overworld", 1, 64, 2, 3, 1, 4, 2, "minecraft:oak_door", "place_door_line");
         assertThat(edit.getName()).isEqualTo("Block edit: oak_door (2 blocks)");
+        assertThat(edit.getDescription()).isEqualTo("Auto-recorded place_door_line edit");
         assertThat(edit.getStatus()).isEqualTo(BuildStatus.COMPLETED);
         ArgumentCaptor<BuildTask> task = ArgumentCaptor.forClass(BuildTask.class);
         verify(taskRepository).create(task.capture());

@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 
 import anyio
 import httpx
+import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from minecraft_mcp.client.minecraft_api import MinecraftAPIClient
@@ -142,6 +143,26 @@ async def test_set_blocks_reports_how_to_undo(monkeypatch):
         body.update(undo_available=False, undo_unavailable_reason="snapshots_disabled")
         text = (await client.call_tool("set_blocks", arguments)).content[0].text
         assert "Undo unavailable: snapshots_disabled" in text
+
+
+@pytest.mark.parametrize("tool, arguments, reply, summary", [
+    ("place_door_line", dict(start_x=1, start_y=64, start_z=1, facing="north", block_type="minecraft:oak_door"), {}, "1 door(s)"),
+    ("place_stairs", dict(start_x=1, start_y=64, start_z=1, end_x=3, end_y=66, end_z=1, block_type="minecraft:stone",
+                          stair_type="minecraft:stone_stairs", staircase_direction="east"), {"blocks_placed": 3}, "3 blocks"),
+    ("place_window_pane_wall", dict(start_x=1, start_y=64, start_z=1, end_x=3, end_z=1, height=2,
+                                    block_type="minecraft:glass_pane"), {"panes_placed": 6}, "6 pane(s)"),
+    ("place_torch", dict(x=1, y=64, z=1, block_type="minecraft:torch"), {}, "minecraft:torch"),
+    ("place_sign", dict(x=1, y=64, z=1, block_type="minecraft:oak_sign", front_lines=["hi"]), {}, "Text: hi"),
+    ("place_ladder", dict(x=1, y=64, z=1, height=2), {"blocks_placed": 2}, "2 ladder block(s)"),
+])
+async def test_prefabs_report_how_to_undo(monkeypatch, tool, arguments, reply, summary):
+    body = {"success": True, "build_id": "b-1", "undo_available": True, **reply}
+    mock_http(monkeypatch, lambda request: httpx.Response(200, json=body))
+    server = MinecraftMCPServer("http://minecraft")
+    async with create_connected_server_and_client_session(server.server) as client:
+        text = (await client.call_tool(tool, arguments)).content[0].text
+    assert summary in text
+    assert 'undo_build(build_id="b-1")' in text
 
 
 async def test_multipart_and_restore_forward_token(monkeypatch):

@@ -8,7 +8,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * Pass-through BlockSink that applies writes directly to a ServerLevel.
  * This preserves current task execution behavior.
  */
-public final class WorldBlockSink implements BlockSink {
+public class WorldBlockSink implements BlockSink {
     private final ServerLevel world;
 
     public WorldBlockSink(ServerLevel world) {

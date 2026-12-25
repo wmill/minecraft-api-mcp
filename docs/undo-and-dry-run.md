@@ -119,7 +119,7 @@ Already-undone
 builds whose snapshots were deleted by the old implementation cannot be recovered
 automatically. Existing unconsumed undo snapshots remain compatible.
 
-### Block edits (`set_blocks`)
+### Block edits (`set_blocks` and prefabs)
 
 `POST /api/world/blocks/set` takes at most 4,096 cells (the array's enclosing box, nulls
 included; 400 above that) and records each call that changes something as a `BLOCK_EDIT`
@@ -128,12 +128,18 @@ it wrote, so undo and redo leave everything between them alone. Neighbours that 
 the edit, such as a torch that dropped when its wall was removed, are not restored. Cells that
 were already the requested block do not count as written.
 
+The prefab routes (`/api/world/prefabs/*`: doors, stairs, windows, torches, signs, ladders)
+are recorded the same way, under the block they placed. Their snapshots hold every cell in the
+prefab's bounds that changed, so the space cleared above a staircase, its supports and a sign's
+previous text all come back, as does a torch inside the bounds that dropped. Prefabs have no size cap: one whose bounds exceed
+`BUILD_SNAPSHOT_MAX_VOLUME` is placed without undo (`undo_unavailable_reason: snapshot_too_large`).
+
 An edit counts as a later build in conflict checks: undoing or revising a building that was
-fixed with `set_blocks` returns a conflict naming the edit if its blocks would be lost.
+fixed with `set_blocks` or a prefab returns a conflict naming the edit if its blocks would be lost.
 Undo the edit first, or pass `force`. Surveys and dry runs list edits under `builds.edits`,
 outside `total`. `verify_build` and `revise_build` do not apply to them.
 
-Unrecorded edits that happen after the placement, such as players or prefab tools,
+Unrecorded edits that happen after the placement, such as those by players,
 are overwritten by undo/redo without warning, but saved in the reverse snapshot.
 
 ### Staged NBT placements
