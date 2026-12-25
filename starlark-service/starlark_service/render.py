@@ -16,6 +16,11 @@ its cell a door or trapdoor panel hugs (flush with a wall's outside or recessed)
 visible in every view. Door and trapdoor panels are 3/16 of a block thick, so they
 are drawn half a block thick: exaggerated, but on the right side.
 
+Torches and lanterns are too thin for that grid, so the iso view draws them as small
+boxes inside their cell (`light_fixtures`), oversized and in glowing colours so they
+can be spotted in a downscaled image. The other views mark them with a full cell of
+the same glow colour.
+
 Grids are indexed [x, y, z] in structure-local coordinates, AIR where empty.
 """
 
@@ -69,6 +74,17 @@ CCW = {"north": "west", "west": "south", "south": "east", "east": "north"}
 CW = {after: before for before, after in CCW.items()}
 
 Shapes = dict[int, np.ndarray]
+RGB = tuple[int, int, int]
+# (x0, y0, z0, x1, y1, z1) in sixteenths of a block, colour, and whether it gives off light.
+Box = tuple[tuple[int, int, int, int, int, int], RGB, bool]
+Fixtures = dict[int, list[Box]]
+
+# Torches and lanterns (kept in step with the mod's LightFixture).
+GLOW: dict[str, RGB] = {"": (255, 196, 60), "soul": (80, 220, 235), "redstone": (255, 50, 30), "copper": (110, 235, 120)}
+UNLIT: RGB = (110, 30, 20)
+TORCH_STICK: RGB = (110, 80, 45)
+LANTERN_FRAME: RGB = (60, 66, 80)
+GLOW_SHADE = {"top": 1.0, "south": 0.95, "east": 0.85}  # lights are barely shaded by direction
 
 
 # Block ids nbt-image-gen's palette doesn't know yet (renamed in recent versions) -> an id it does.
@@ -78,7 +94,10 @@ PALETTE_ALIASES = {"minecraft:short_grass": "minecraft:grass"}
 def palette_rgb(structure: Structure) -> np.ndarray:
     rgb = _build_palette_rgb(structure)
     for index, name in enumerate(structure.palette):
-        if name in PALETTE_ALIASES:
+        light = _light_kind(name)
+        if light:
+            rgb[index] = GLOW[light[1]]
+        elif name in PALETTE_ALIASES:
             rgb[index] = color_for(PALETTE_ALIASES[name])
     return rgb
 
@@ -184,6 +203,62 @@ def block_shapes(structure: Structure, states: list[dict[str, str]]) -> Shapes:
         if mask is not None:
             shapes[index] = mask
     return shapes
+
+
+def _light_kind(name: str) -> tuple[str, str] | None:
+    """(shape, glow) of a torch or lantern id: shape torch/wall_torch/lantern, glow a GLOW key.
+
+    Sea lanterns and jack o'lanterns are full blocks, so they are not matched.
+    """
+    base = name.removeprefix("minecraft:")
+    for shape in ("wall_torch", "torch", "lantern"):
+        if base == shape:
+            return shape, ""
+        if base.endswith("_" + shape):
+            glow = base.removesuffix("_" + shape)
+            if shape == "lantern" and glow.endswith("copper"):
+                glow = "copper"  # exposed_copper, waxed_copper, ...
+            return (shape, glow) if glow in GLOW and glow else None
+    return None
+
+
+def _facing_box(box: tuple[int, ...], facing: str) -> tuple[int, ...]:
+    """Turn a box drawn for `facing=north` to another horizontal facing."""
+    x0, y0, z0, x1, y1, z1 = box
+    if facing == "south":
+        return 16 - x1, y0, 16 - z1, 16 - x0, y1, 16 - z0
+    if facing == "east":
+        return 16 - z1, y0, x0, 16 - z0, y1, x1
+    if facing == "west":
+        return z0, y0, 16 - x1, z1, y1, 16 - x0
+    return box
+
+
+def light_fixtures(structure: Structure, states: list[dict[str, str]]) -> Fixtures:
+    """Palette index -> boxes, bottom to top, for every torch and lantern in the palette.
+
+    Thicker than in the game (a torch is 2/16 wide) but in the right place: wall torches
+    against the wall behind them, hanging lanterns at the top of their cell.
+    """
+    fixtures: Fixtures = {}
+    for index, (name, props) in enumerate(zip(structure.palette, states)):
+        light = _light_kind(name)
+        if not light:
+            continue
+        shape, kind = light
+        lit = props.get("lit") != "false"
+        glow = GLOW[kind] if lit else UNLIT
+        if shape == "torch":
+            fixtures[index] = [((6, 0, 6, 10, 9, 10), TORCH_STICK, False), ((5, 9, 5, 11, 15, 11), glow, lit)]
+        elif shape == "wall_torch":
+            facing = props.get("facing", "north")
+            fixtures[index] = [(_facing_box((6, 2, 12, 10, 9, 16), facing), TORCH_STICK, False),
+                               (_facing_box((5, 9, 9, 11, 15, 15), facing), glow, lit)]
+        else:
+            y = 4 if props.get("hanging") == "true" else 0
+            fixtures[index] = [((3, y, 3, 13, y + 9, 13), glow, lit),
+                               ((6, y + 9, 6, 10, y + 12, 10), LANTERN_FRAME, False)]
+    return fixtures
 
 
 def _shapes_in(grid: np.ndarray, shapes: Shapes | None) -> Shapes:
@@ -403,7 +478,7 @@ _FACES = (("top", 1, 1, (0, 2)), ("south", 2, 1, (0, 1)), ("east", 0, 1, (1, 2))
 
 
 def render_iso(structure: Structure, grid: np.ndarray, scale: int = 6, crop: bool = True,
-               shapes: Shapes | None = None) -> Image.Image:
+               shapes: Shapes | None = None, fixtures: Fixtures | None = None) -> Image.Image:
     """2:1 isometric from the south-east with material-edge outlines, on a transparent background.
 
     Same projection as nbt-image-gen: +X right-and-down, +Z left-and-down, +Y up.
@@ -413,10 +488,17 @@ def render_iso(structure: Structure, grid: np.ndarray, scale: int = 6, crop: boo
 
     With `shapes` and any of those blocks present, the grid is drawn at half-block
     resolution so stairs show their step and slabs their height; the image size is unchanged.
+    `fixtures` are drawn as their boxes instead of a full block, and hide nothing behind them.
     """
     rgb = palette_rgb(structure)
+    small = np.isin(grid, list(fixtures)) if fixtures else np.zeros(grid.shape, dtype=bool)
+    small_at = np.argwhere(small)
+    small_boxes = [fixtures[int(grid[tuple(p)])] for p in small_at]
+    if len(small_at):
+        grid = np.where(small, AIR, grid)
     present = _shapes_in(grid, shapes)
     unit: float = scale
+    k = 2 if present else 1
     if present:
         grid = refine(grid, present)
         unit = scale / 2
@@ -430,10 +512,10 @@ def render_iso(structure: Structure, grid: np.ndarray, scale: int = 6, crop: boo
 
     img = Image.new("RGBA", (max(1, round(2 * (W + D) * unit)), max(1, round((W + D + 2 * H) * unit))), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    if not drawn.any():
+    if not drawn.any() and not small_boxes:
         return img
 
-    def project(px: int, py: int, pz: int) -> tuple[float, float]:
+    def project(px: float, py: float, pz: float) -> tuple[float, float]:
         return (((px - pz) * 2 + 2 * D) * unit, ((px + pz) - 2 * py + 2 * H) * unit)
 
     # Edge visibility per face and in-plane direction: (face, axis, step) -> mask of "draw this edge".
@@ -444,26 +526,45 @@ def render_iso(structure: Structure, grid: np.ndarray, scale: int = 6, crop: boo
                 same = (_neighbour(grid, edge_axis, edge_step) == grid) & _shift(visible[name], edge_axis, edge_step, False)
                 edges[(name, edge_axis, edge_step)] = visible[name] & ~same
 
-    xs, ys, zs = np.nonzero(drawn)
+    def corners_of(face: str, x0, y0, z0, x1, y1, z1) -> list[tuple]:
+        if face == "top":
+            return [(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)]
+        if face == "south":
+            return [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+        return [(x1, y0, z0), (x1, y0, z1), (x1, y1, z1), (x1, y1, z0)]
+
+    def draw_fixture(at: np.ndarray, boxes: list[Box]) -> None:
+        for box, colour, lit in boxes:
+            low = [(at[a] + box[a] / 16) * k for a in range(3)]
+            high = [(at[a] + box[a + 3] / 16) * k for a in range(3)]
+            for face, *_ in _FACES:
+                shade = (GLOW_SHADE if lit else FACE_SHADE)[face]
+                fill = tuple(int(c * shade) for c in colour) + (255,)
+                # Below this scale an outline would swallow the box.
+                line = tuple(int(c * shade * EDGE_SHADE) for c in colour) + (255,) if scale >= 6 else fill
+                draw.polygon([project(*c) for c in corners_of(face, *low, *high)], fill=fill, outline=line)
+
+    cells = np.concatenate([np.argwhere(drawn), small_at * k])
+    first_small = len(cells) - len(small_at)
     # The camera is on the +X/+Y/+Z side. Paint from low to high on
     # every axis so nearer cubes cover farther ones, including within a layer.
-    order = np.lexsort((xs, zs, ys))
+    # Whole blocks first, then octants within a block, so a fixture has one place in the order.
+    xs, ys, zs = cells.T
+    order = np.lexsort((xs, zs, ys, xs // k, zs // k, ys // k))
     for i in order:
+        if i >= first_small:
+            draw_fixture(small_at[i - first_small], small_boxes[i - first_small])
+            continue
         x, y, z = int(xs[i]), int(ys[i]), int(zs[i])
         r, g, b = (int(v) for v in rgb[grid[x, y, z]])
         for name, axis, _, plane in _FACES:
             if not visible[name][x, y, z]:
                 continue
-            k = FACE_SHADE[name]
-            if name == "top":
-                corners = [(x, y + 1, z), (x + 1, y + 1, z), (x + 1, y + 1, z + 1), (x, y + 1, z + 1)]
-            elif name == "south":
-                corners = [(x, y, z + 1), (x + 1, y, z + 1), (x + 1, y + 1, z + 1), (x, y + 1, z + 1)]
-            else:
-                corners = [(x + 1, y, z), (x + 1, y, z + 1), (x + 1, y + 1, z + 1), (x + 1, y + 1, z)]
+            shade = FACE_SHADE[name]
+            corners = corners_of(name, x, y, z, x + 1, y + 1, z + 1)
             points = [project(*c) for c in corners]
-            draw.polygon(points, fill=(int(r * k), int(g * k), int(b * k), 255))
-            line = (int(r * k * EDGE_SHADE), int(g * k * EDGE_SHADE), int(b * k * EDGE_SHADE), 255)
+            draw.polygon(points, fill=(int(r * shade), int(g * shade), int(b * shade), 255))
+            line = (int(r * shade * EDGE_SHADE), int(g * shade * EDGE_SHADE), int(b * shade * EDGE_SHADE), 255)
             # Each corner list walks the face boundary; pick out the edge lying on each side.
             for edge_axis in plane:
                 for edge_step in (-1, 1):

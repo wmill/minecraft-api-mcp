@@ -50,12 +50,12 @@ def _save(img, path: Path) -> None:
     os.replace(tmp, path)
 
 
-def render_base(structure, out: Path, shapes=None) -> None:
+def render_base(structure, out: Path, shapes=None, fixtures=None) -> None:
     out.mkdir(parents=True)
     ortho = _ortho_scale(structure)
     views = {view: render.render_ortho(structure, view, scale=ortho, shapes=shapes)
              for view in ("top", "north", "south", "east", "west")}
-    views["iso"] = render.render_iso(structure, structure.grid, scale=_iso_scale(structure), shapes=shapes)
+    views["iso"] = render.render_iso(structure, structure.grid, scale=_iso_scale(structure), shapes=shapes, fixtures=fixtures)
     for view, img in views.items():
         img.save(out / f"{view}.png")
     # Per-column top-block Y for the spot heights on annotated top views.
@@ -75,7 +75,7 @@ def _section(structure, out: Path, axis: str, at: int, background, shapes) -> No
               target)
 
 
-def render_variant(structure, out: Path, spec: str, shapes=None) -> None:
+def render_variant(structure, out: Path, spec: str, shapes=None, fixtures=None) -> None:
     meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
     background = tuple(meta["background"]["rgb"])
     kind, _, rest = spec.partition(":")
@@ -94,7 +94,7 @@ def render_variant(structure, out: Path, spec: str, shapes=None) -> None:
         raise ValueError(f"cut {axis}={at} is outside the artifact")
     if kind == "iso":
         grid = render.cutaway(structure.grid, axis, at)
-        _save(render.render_iso(structure, grid, scale=_iso_scale(structure), shapes=shapes),
+        _save(render.render_iso(structure, grid, scale=_iso_scale(structure), shapes=shapes, fixtures=fixtures),
               out / f"iso_{axis}{at}.png")
     elif kind == "section":
         _section(structure, out, axis, at, background, shapes)
@@ -104,11 +104,13 @@ def render_variant(structure, out: Path, spec: str, shapes=None) -> None:
 
 def main(argv: list[str]) -> None:
     structure = load_structure(argv[0])
-    shapes = render.block_shapes(structure, render.load_block_states(argv[0]))
+    states = render.load_block_states(argv[0])
+    shapes = render.block_shapes(structure, states)
+    fixtures = render.light_fixtures(structure, states)
     if len(argv) == 2:
-        render_base(structure, Path(argv[1]), shapes)
+        render_base(structure, Path(argv[1]), shapes, fixtures)
     else:
-        render_variant(structure, Path(argv[1]), argv[2], shapes)
+        render_variant(structure, Path(argv[1]), argv[2], shapes, fixtures)
 
 
 if __name__ == "__main__":
