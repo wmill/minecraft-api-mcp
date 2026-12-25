@@ -46,9 +46,9 @@ public final class AccessCheckEndpoint {
     public AccessCheckEndpoint(Javalin app, MinecraftServer server) {
         this(app, server::execute, name -> {
             var key = WorldResolver.resolveWorldKey(name);
-            var world = key == null ? null : server.getWorld(key);
+            var world = key == null ? null : server.getLevel(key);
             if (world == null) throw new AccessException("invalid_request", "Unknown world: " + name);
-            return new WorldAccess(key.getValue().toString(), new WorldAccessTerrain(world),
+            return new WorldAccess(key.identifier().toString(), new WorldAccessTerrain(world),
                 (box, doors) -> new VanillaAccessProbe(world, box, doors));
         });
     }

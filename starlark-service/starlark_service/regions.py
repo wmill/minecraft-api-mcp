@@ -9,6 +9,7 @@ same origin yields the same id, so its previews are reused.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import io
 import re
@@ -61,6 +62,31 @@ def _decompress(data: bytes) -> bytes:
     if len(raw) > MAX_DECOMPRESSED_BYTES or decompressor.unconsumed_tail:
         raise InvalidRegion(f"the NBT decompresses past {MAX_DECOMPRESSED_BYTES} bytes")
     return raw
+
+
+def normalize(data: bytes) -> bytes:
+    """Rewrite Minecraft 26.x palette keys (`id`/`properties`) to the older `Name`/`Properties`.
+
+    Compiled Starlark artifacts use the older keys, so every reader (this service, nbt-image-gen) only
+    has to know one format. Data already in it, or not readable as NBT, is returned unchanged; `inspect`
+    reports the latter.
+    """
+    raw = _decompress(data)
+    try:
+        nbt = nbtlib.File.parse(io.BytesIO(raw))
+        renamed = [entry for entry in _unwrap(nbt, "size").get("palette", []) if "id" in entry and "Name" not in entry]
+    except Exception:  # nbtlib raises a variety of errors on malformed input
+        return data
+    if not renamed:
+        return data
+    for entry in renamed:
+        entry["Name"] = entry.pop("id")
+        if "properties" in entry:
+            entry["Properties"] = entry.pop("properties")
+    out = io.BytesIO()
+    with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as handle:
+        nbt.write(handle)
+    return out.getvalue()
 
 
 def inspect(data: bytes, max_volume: int) -> list[int]:

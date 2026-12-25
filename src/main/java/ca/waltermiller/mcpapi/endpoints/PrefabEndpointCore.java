@@ -1,35 +1,37 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import java.util.List;
+import java.util.ArrayList;
+import net.minecraft.world.level.block.entity.SignTextSlot;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.preview.BlockSink;
 import ca.waltermiller.mcpapi.preview.WorldBlockSink;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.DoorBlock;
-import net.minecraft.block.LadderBlock;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.PaneBlock;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.WallSignBlock;
-import net.minecraft.block.SignBlock;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.SignBlockEntity;
-import net.minecraft.block.entity.SignText;
-import net.minecraft.text.Text;
-import net.minecraft.block.enums.DoorHinge;
-import net.minecraft.block.enums.DoubleBlockHalf;
-import net.minecraft.block.enums.BlockHalf;
-import net.minecraft.block.enums.StairShape;
-import net.minecraft.state.property.Properties;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKey;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.World;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.StandingSignBlock;
+import net.minecraft.world.level.block.WallSignBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SignText;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoorHingeSide;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -84,15 +86,15 @@ public class PrefabEndpointCore {
     public CompletableFuture<DoorResult> placeDoor(DoorRequest request, String lockId) {
         CompletableFuture<DoorResult> future = new CompletableFuture<>();
 
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(request.world);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
 
-        ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
         if (world == null) {
             future.complete(new DoorResult(false, "Unknown world: " + worldKey, null, 0, null, null, false, 400));
             return future;
         }
 
-        GuardedPlacement.submit(server::execute, locks, worldKey.getValue().toString(), lockId,
+        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
             () -> PlacementBounds.of(request), () -> placeDoorInto(new WorldBlockSink(world), request, worldKey), DoorResult::success, future);
         return future;
     }
@@ -101,7 +103,7 @@ public class PrefabEndpointCore {
      * Core door-placement logic. All validation + block writes happen here, against a sink.
      * Dry-run callers pass a recording sink so no world state is mutated.
      */
-    public DoorResult placeDoorInto(BlockSink sink, DoorRequest request, RegistryKey<World> worldKey) {
+    public DoorResult placeDoorInto(BlockSink sink, DoorRequest request, ResourceKey<Level> worldKey) {
         if (request.width <= 0) {
             return new DoorResult(false, "Width must be positive", null, 0, null, null, false, 400);
         }
@@ -111,7 +113,7 @@ public class PrefabEndpointCore {
             return new DoorResult(false, "Invalid block identifier", null, 0, null, null, false, 400);
         }
 
-        Block block = Registries.BLOCK.get(blockId);
+        Block block = BuiltInRegistries.BLOCK.getValue(blockId);
         if (!(block instanceof DoorBlock)) {
             return new DoorResult(false, "Block is not a door: " + request.block_type, null, 0, null, null, false, 400);
         }
@@ -121,51 +123,51 @@ public class PrefabEndpointCore {
             return new DoorResult(false, "Facing must be one of north, south, east, west", null, 0, null, null, false, 400);
         }
 
-        DoorHinge hinge = "right".equalsIgnoreCase(request.hinge) ? DoorHinge.RIGHT : DoorHinge.LEFT;
+        DoorHingeSide hinge = "right".equalsIgnoreCase(request.hinge) ? DoorHingeSide.RIGHT : DoorHingeSide.LEFT;
         boolean open = Boolean.TRUE.equals(request.open);
 
         logger.info("Placing door prefab in world {} at ({}, {}, {}) facing {} width {}",
-            worldKey.getValue(), request.start_x, request.start_y, request.start_z, facing, request.width);
+            worldKey.identifier(), request.start_x, request.start_y, request.start_z, facing, request.width);
 
         try {
             int doorsPlaced = 0;
-            Direction lateral = facing.rotateYClockwise();
+            Direction lateral = facing.getClockWise();
 
             for (int i = 0; i < request.width; i++) {
                 BlockPos basePos = new BlockPos(
-                    request.start_x + lateral.getOffsetX() * i,
+                    request.start_x + lateral.getStepX() * i,
                     request.start_y,
-                    request.start_z + lateral.getOffsetZ() * i
+                    request.start_z + lateral.getStepZ() * i
                 );
-                BlockPos upperPos = basePos.up();
-                DoorHinge currentHinge = hinge;
+                BlockPos upperPos = basePos.above();
+                DoorHingeSide currentHinge = hinge;
                 if (request.double_doors && i % 2 == 1) {
-                    currentHinge = hinge == DoorHinge.RIGHT ? DoorHinge.LEFT : DoorHinge.RIGHT;
+                    currentHinge = hinge == DoorHingeSide.RIGHT ? DoorHingeSide.LEFT : DoorHingeSide.RIGHT;
                 }
 
-                sink.setBlockState(basePos, Blocks.AIR.getDefaultState());
-                sink.setBlockState(upperPos, Blocks.AIR.getDefaultState());
+                sink.setBlockState(basePos, Blocks.AIR.defaultBlockState());
+                sink.setBlockState(upperPos, Blocks.AIR.defaultBlockState());
 
-                BlockState lowerState = block.getDefaultState()
-                    .with(Properties.HORIZONTAL_FACING, facing)
-                    .with(Properties.DOOR_HINGE, currentHinge)
-                    .with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER)
-                    .with(Properties.OPEN, open)
-                    .with(Properties.POWERED, false);
+                BlockState lowerState = block.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
+                    .setValue(BlockStateProperties.DOOR_HINGE, currentHinge)
+                    .setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER)
+                    .setValue(BlockStateProperties.OPEN, open)
+                    .setValue(BlockStateProperties.POWERED, false);
 
-                BlockState upperState = block.getDefaultState()
-                    .with(Properties.HORIZONTAL_FACING, facing)
-                    .with(Properties.DOOR_HINGE, currentHinge)
-                    .with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER)
-                    .with(Properties.OPEN, open)
-                    .with(Properties.POWERED, false);
+                BlockState upperState = block.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
+                    .setValue(BlockStateProperties.DOOR_HINGE, currentHinge)
+                    .setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER)
+                    .setValue(BlockStateProperties.OPEN, open)
+                    .setValue(BlockStateProperties.POWERED, false);
 
                 sink.setBlockState(basePos, lowerState);
                 sink.setBlockState(upperPos, upperState);
                 doorsPlaced++;
             }
 
-            return new DoorResult(true, null, worldKey.getValue().toString(), doorsPlaced, facing.asString(), hinge == DoorHinge.RIGHT ? "right" : "left", open);
+            return new DoorResult(true, null, worldKey.identifier().toString(), doorsPlaced, facing.getSerializedName(), hinge == DoorHingeSide.RIGHT ? "right" : "left", open);
         } catch (Exception e) {
             logger.error("Error placing door prefab", e);
             return new DoorResult(false, "Exception during door placement: " + e.getMessage(), null, 0, null, null, false);
@@ -182,20 +184,20 @@ public class PrefabEndpointCore {
     public CompletableFuture<StairResult> placeStairs(StairRequest request, String lockId) {
         CompletableFuture<StairResult> future = new CompletableFuture<>();
 
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(request.world);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
 
-        ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
         if (world == null) {
             future.complete(new StairResult(false, "Unknown world: " + worldKey, null, 0, null, false, 400));
             return future;
         }
 
-        GuardedPlacement.submit(server::execute, locks, worldKey.getValue().toString(), lockId,
+        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
             () -> PlacementBounds.of(request), () -> placeStairsInto(new WorldBlockSink(world), request, worldKey), StairResult::success, future);
         return future;
     }
 
-    public StairResult placeStairsInto(BlockSink sink, StairRequest request, RegistryKey<World> worldKey) {
+    public StairResult placeStairsInto(BlockSink sink, StairRequest request, ResourceKey<Level> worldKey) {
         Identifier blockId = Identifier.tryParse(request.block_type);
         if (blockId == null) {
             return new StairResult(false, "Invalid block identifier", null, 0, null, false, 400);
@@ -205,9 +207,9 @@ public class PrefabEndpointCore {
             return new StairResult(false, "Invalid stair block identifier", null, 0, null, false, 400);
         }
 
-        Block baseBlock = Registries.BLOCK.get(blockId);
-        Block stairBlock = Registries.BLOCK.get(stairId);
-        if (!(stairBlock instanceof StairsBlock)) {
+        Block baseBlock = BuiltInRegistries.BLOCK.getValue(blockId);
+        Block stairBlock = BuiltInRegistries.BLOCK.getValue(stairId);
+        if (!(stairBlock instanceof StairBlock)) {
             return new StairResult(false, "Block is not a stair: " + request.stair_type, null, 0, null, false, 400);
         }
 
@@ -217,11 +219,11 @@ public class PrefabEndpointCore {
         }
 
         logger.info("Placing stair prefab in world {} from ({}, {}, {}) to ({}, {}, {}) staircase_direction {}",
-            worldKey.getValue(), request.start_x, request.start_y, request.start_z, request.end_x, request.end_y, request.end_z, staircaseDirection);
+            worldKey.identifier(), request.start_x, request.start_y, request.start_z, request.end_x, request.end_y, request.end_z, staircaseDirection);
 
         try {
             int blocksPlaced = buildStaircase(sink, request, baseBlock, stairBlock, staircaseDirection);
-            return new StairResult(true, null, worldKey.getValue().toString(), blocksPlaced, staircaseDirection.asString(), request.fill_support);
+            return new StairResult(true, null, worldKey.identifier().toString(), blocksPlaced, staircaseDirection.getSerializedName(), request.fill_support);
         } catch (Exception e) {
             logger.error("Error placing stair prefab", e);
             return new StairResult(false, "Exception during stair placement: " + e.getMessage(), null, 0, null, false);
@@ -238,20 +240,20 @@ public class PrefabEndpointCore {
     public CompletableFuture<WindowPaneResult> placeWindowPane(WindowPaneRequest request, String lockId) {
         CompletableFuture<WindowPaneResult> future = new CompletableFuture<>();
 
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(request.world);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
 
-        ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
         if (world == null) {
             future.complete(new WindowPaneResult(false, "Unknown world: " + worldKey, null, 0, null, false, 400));
             return future;
         }
 
-        GuardedPlacement.submit(server::execute, locks, worldKey.getValue().toString(), lockId,
+        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
             () -> PlacementBounds.of(request), () -> placeWindowPaneInto(new WorldBlockSink(world), request, worldKey), WindowPaneResult::success, future);
         return future;
     }
 
-    public WindowPaneResult placeWindowPaneInto(BlockSink sink, WindowPaneRequest request, RegistryKey<World> worldKey) {
+    public WindowPaneResult placeWindowPaneInto(BlockSink sink, WindowPaneRequest request, ResourceKey<Level> worldKey) {
         if (request.height <= 0) {
             return new WindowPaneResult(false, "Height must be positive", null, 0, null, false, 400);
         }
@@ -261,8 +263,8 @@ public class PrefabEndpointCore {
             return new WindowPaneResult(false, "Invalid block identifier", null, 0, null, false, 400);
         }
 
-        Block block = Registries.BLOCK.get(blockId);
-        if (!(block instanceof PaneBlock)) {
+        Block block = BuiltInRegistries.BLOCK.getValue(blockId);
+        if (!(block instanceof IronBarsBlock)) {
             return new WindowPaneResult(false, "Block is not a pane block: " + request.block_type, null, 0, null, false, 400);
         }
 
@@ -274,11 +276,11 @@ public class PrefabEndpointCore {
         }
 
         logger.info("Placing window pane wall in world {} from ({}, {}, {}) to ({}, {}, {}) height {}",
-            worldKey.getValue(), request.start_x, request.start_y, request.start_z, request.end_x, request.start_y + request.height - 1, request.end_z, request.height);
+            worldKey.identifier(), request.start_x, request.start_y, request.start_z, request.end_x, request.start_y + request.height - 1, request.end_z, request.height);
 
         try {
             int panesPlaced = buildWindowPaneWall(sink, request, block);
-            return new WindowPaneResult(true, null, worldKey.getValue().toString(), panesPlaced, isEastWest ? "east-west" : "north-south", request.waterlogged);
+            return new WindowPaneResult(true, null, worldKey.identifier().toString(), panesPlaced, isEastWest ? "east-west" : "north-south", request.waterlogged);
         } catch (Exception e) {
             logger.error("Error placing window pane wall", e);
             return new WindowPaneResult(false, "Exception during window pane placement: " + e.getMessage(), null, 0, null, false);
@@ -295,31 +297,31 @@ public class PrefabEndpointCore {
     public CompletableFuture<TorchResult> placeTorch(TorchRequest request, String lockId) {
         CompletableFuture<TorchResult> future = new CompletableFuture<>();
 
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(request.world);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
 
-        ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
         if (world == null) {
             future.complete(new TorchResult(false, "Unknown world: " + worldKey, null, null, null, false, null, 400));
             return future;
         }
 
-        GuardedPlacement.submit(server::execute, locks, worldKey.getValue().toString(), lockId,
+        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
             () -> PlacementBounds.of(request), () -> placeTorchInto(new WorldBlockSink(world), request, worldKey), TorchResult::success, future);
         return future;
     }
 
-    public TorchResult placeTorchInto(BlockSink sink, TorchRequest request, RegistryKey<World> worldKey) {
+    public TorchResult placeTorchInto(BlockSink sink, TorchRequest request, ResourceKey<Level> worldKey) {
         Identifier blockId = Identifier.tryParse(request.block_type);
         if (blockId == null) {
             return new TorchResult(false, "Invalid block identifier", null, null, null, false, null, 400);
         }
 
-        Block block = Registries.BLOCK.get(blockId);
+        Block block = BuiltInRegistries.BLOCK.getValue(blockId);
         String blockName = blockId.getPath();
         boolean isWallTorch = blockName.contains("wall_torch");
 
         logger.info("Placing torch in world {} at ({}, {}, {}) type {}",
-            worldKey.getValue(), request.x, request.y, request.z, request.block_type);
+            worldKey.identifier(), request.x, request.y, request.z, request.block_type);
 
         try {
             BlockPos pos = new BlockPos(request.x, request.y, request.z);
@@ -335,15 +337,15 @@ public class PrefabEndpointCore {
                         return new TorchResult(false, "Invalid facing direction. Must be north, south, east, or west", null, null, null, false, null, 400);
                     }
 
-                    BlockPos attachPos = pos.offset(facing);
-                    if (!sink.getBlockState(attachPos).isSolidBlock(sink.world(), attachPos)) {
-                        logger.error("No solid block to attach wall torch to in " + facing.asString() + " direction, doing it anyways.");
+                    BlockPos attachPos = pos.relative(facing);
+                    if (!sink.getBlockState(attachPos).isRedstoneConductor(sink.world(), attachPos)) {
+                        logger.error("No solid block to attach wall torch to in " + facing.getSerializedName() + " direction, doing it anyways.");
                     }
                 } else {
                     Direction[] directions = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
                     for (Direction dir : directions) {
-                        BlockPos attachPos = pos.offset(dir);
-                        if (sink.getBlockState(attachPos).isSolidBlock(sink.world(), attachPos)) {
+                        BlockPos attachPos = pos.relative(dir);
+                        if (sink.getBlockState(attachPos).isRedstoneConductor(sink.world(), attachPos)) {
                             facing = dir;
                             break;
                         }
@@ -354,19 +356,19 @@ public class PrefabEndpointCore {
                     }
                 }
 
-                torchState = block.getDefaultState()
-                    .with(Properties.HORIZONTAL_FACING, facing);
+                torchState = block.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, facing);
 
                 sink.setBlockState(pos, torchState);
 
                 Map<String, Integer> position = Map.of("x", request.x, "y", request.y, "z", request.z);
-                return new TorchResult(true, null, worldKey.getValue().toString(), request.block_type, position, true, facing.asString());
+                return new TorchResult(true, null, worldKey.identifier().toString(), request.block_type, position, true, facing.getSerializedName());
             } else {
-                torchState = block.getDefaultState();
+                torchState = block.defaultBlockState();
                 sink.setBlockState(pos, torchState);
 
                 Map<String, Integer> position = Map.of("x", request.x, "y", request.y, "z", request.z);
-                return new TorchResult(true, null, worldKey.getValue().toString(), request.block_type, position, false, null);
+                return new TorchResult(true, null, worldKey.identifier().toString(), request.block_type, position, false, null);
             }
         } catch (Exception e) {
             logger.error("Error placing torch", e);
@@ -384,28 +386,28 @@ public class PrefabEndpointCore {
     public CompletableFuture<SignResult> placeSign(SignRequest request, String lockId) {
         CompletableFuture<SignResult> future = new CompletableFuture<>();
 
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(request.world);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
 
-        ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
         if (world == null) {
             future.complete(new SignResult(false, "Unknown world: " + worldKey, null, null, null, null, null, null, false, 400));
             return future;
         }
 
-        GuardedPlacement.submit(server::execute, locks, worldKey.getValue().toString(), lockId,
+        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
             () -> PlacementBounds.of(request), () -> placeSignInto(new WorldBlockSink(world), request, worldKey), SignResult::success, future);
         return future;
     }
 
-    public SignResult placeSignInto(BlockSink sink, SignRequest request, RegistryKey<World> worldKey) {
+    public SignResult placeSignInto(BlockSink sink, SignRequest request, ResourceKey<Level> worldKey) {
         Identifier blockId = Identifier.tryParse(request.block_type);
         if (blockId == null) {
             return new SignResult(false, "Invalid block identifier", null, null, null, null, null, null, false, 400);
         }
 
-        Block block = Registries.BLOCK.get(blockId);
+        Block block = BuiltInRegistries.BLOCK.getValue(blockId);
         boolean isWallSign = block instanceof WallSignBlock;
-        boolean isStandingSign = block instanceof SignBlock && !isWallSign;
+        boolean isStandingSign = block instanceof StandingSignBlock && !isWallSign;
 
         if (!isWallSign && !isStandingSign) {
             return new SignResult(false, "Block is not a sign: " + request.block_type, null, null, null, null, null, null, false, 400);
@@ -419,7 +421,7 @@ public class PrefabEndpointCore {
         }
 
         logger.info("Placing sign in world {} at ({}, {}, {}) type {}",
-            worldKey.getValue(), request.x, request.y, request.z, request.block_type);
+            worldKey.identifier(), request.x, request.y, request.z, request.block_type);
 
         try {
             BlockPos pos = new BlockPos(request.x, request.y, request.z);
@@ -437,8 +439,8 @@ public class PrefabEndpointCore {
                 } else {
                     Direction[] directions = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
                     for (Direction dir : directions) {
-                        BlockPos attachPos = pos.offset(dir);
-                        if (sink.getBlockState(attachPos).isSolidBlock(sink.world(), attachPos)) {
+                        BlockPos attachPos = pos.relative(dir);
+                        if (sink.getBlockState(attachPos).isRedstoneConductor(sink.world(), attachPos)) {
                             facing = dir;
                             break;
                         }
@@ -450,26 +452,26 @@ public class PrefabEndpointCore {
                     }
                 }
 
-                signState = block.getDefaultState()
-                    .with(Properties.HORIZONTAL_FACING, facing);
+                signState = block.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, facing);
 
                 sink.setBlockState(pos, signState);
                 applySignText(sink, pos, request);
 
                 Map<String, Integer> position = Map.of("x", request.x, "y", request.y, "z", request.z);
-                return new SignResult(true, null, worldKey.getValue().toString(), position, request.block_type, "wall", facing.asString(), null, request.glowing != null ? request.glowing : false);
+                return new SignResult(true, null, worldKey.identifier().toString(), position, request.block_type, "wall", facing.getSerializedName(), null, request.glowing != null ? request.glowing : false);
             } else {
                 int rotation = request.rotation != null ? request.rotation : 0;
                 rotation = Math.max(0, Math.min(MAX_SIGN_ROTATION, rotation));
 
-                signState = block.getDefaultState()
-                    .with(Properties.ROTATION, rotation);
+                signState = block.defaultBlockState()
+                    .setValue(BlockStateProperties.ROTATION_16, rotation);
 
                 sink.setBlockState(pos, signState);
                 applySignText(sink, pos, request);
 
                 Map<String, Integer> position = Map.of("x", request.x, "y", request.y, "z", request.z);
-                return new SignResult(true, null, worldKey.getValue().toString(), position, request.block_type, "standing", null, rotation, request.glowing != null ? request.glowing : false);
+                return new SignResult(true, null, worldKey.identifier().toString(), position, request.block_type, "standing", null, rotation, request.glowing != null ? request.glowing : false);
             }
         } catch (Exception e) {
             logger.error("Error placing sign", e);
@@ -485,12 +487,12 @@ public class PrefabEndpointCore {
             return;
         }
         if (request.front_lines != null && request.front_lines.length > 0) {
-            signBlockEntity.setText(createSignText(request.front_lines, request.glowing), true);
+            signBlockEntity.setText(createSignText(request.front_lines, request.glowing), SignTextSlot.FRONT);
         }
         if (request.back_lines != null && request.back_lines.length > 0) {
-            signBlockEntity.setText(createSignText(request.back_lines, request.glowing), false);
+            signBlockEntity.setText(createSignText(request.back_lines, request.glowing), SignTextSlot.BACK);
         }
-        signBlockEntity.markDirty();
+        signBlockEntity.setChanged();
     }
 
     /**
@@ -503,20 +505,20 @@ public class PrefabEndpointCore {
     public CompletableFuture<LadderResult> placeLadder(LadderRequest request, String lockId) {
         CompletableFuture<LadderResult> future = new CompletableFuture<>();
 
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(request.world);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
 
-        ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
         if (world == null) {
             future.complete(new LadderResult(false, "Unknown world: " + worldKey, null, 0, null, null, null, 400));
             return future;
         }
 
-        GuardedPlacement.submit(server::execute, locks, worldKey.getValue().toString(), lockId,
+        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
             () -> PlacementBounds.of(request), () -> placeLadderInto(new WorldBlockSink(world), request, worldKey), LadderResult::success, future);
         return future;
     }
 
-    public LadderResult placeLadderInto(BlockSink sink, LadderRequest request, RegistryKey<World> worldKey) {
+    public LadderResult placeLadderInto(BlockSink sink, LadderRequest request, ResourceKey<Level> worldKey) {
         if (request.height <= 0) {
             return new LadderResult(false, "Height must be positive", null, 0, null, null, null, 400);
         }
@@ -526,7 +528,7 @@ public class PrefabEndpointCore {
             return new LadderResult(false, "Invalid block identifier", null, 0, null, null, null, 400);
         }
 
-        Block block = Registries.BLOCK.get(blockId);
+        Block block = BuiltInRegistries.BLOCK.getValue(blockId);
         if (!(block instanceof LadderBlock)) {
             return new LadderResult(false, "Block is not a ladder: " + request.block_type, null, 0, null, null, null, 400);
         }
@@ -539,7 +541,7 @@ public class PrefabEndpointCore {
         int actualHeight = Math.min(request.height, maxHeight);
 
         logger.info("Placing ladder prefab in world {} at ({}, {}, {}) height {} block_type {}",
-            worldKey.getValue(), request.x, request.y, request.z, actualHeight, request.block_type);
+            worldKey.identifier(), request.x, request.y, request.z, actualHeight, request.block_type);
 
         try {
             int blocksPlaced = 0;
@@ -553,7 +555,7 @@ public class PrefabEndpointCore {
                 }
 
                 if (!validateLadderAttachment(sink, request.x, request.y, request.z, actualHeight, facing)) {
-                    logger.warn("Specified facing direction {} has poor attachment, but proceeding as requested", facing.asString());
+                    logger.warn("Specified facing direction {} has poor attachment, but proceeding as requested", facing.getSerializedName());
                 }
             } else {
                 facing = findOptimalLadderFacing(sink, request.x, request.y, request.z, actualHeight);
@@ -563,7 +565,7 @@ public class PrefabEndpointCore {
                     if (facing == null) {
                         return new LadderResult(false, "No suitable attachment found for ladder placement. Consider specifying a facing direction or providing adjacent solid blocks.", null, 0, null, null, null, 400);
                     }
-                    logger.info("Using fallback facing direction {} for ladder placement", facing.asString());
+                    logger.info("Using fallback facing direction {} for ladder placement", facing.getSerializedName());
                 }
             }
 
@@ -571,11 +573,11 @@ public class PrefabEndpointCore {
                 BlockPos pos = new BlockPos(request.x, request.y + i, request.z);
 
                 if (!checkSolidBlockInDirection(sink, pos, facing)) {
-                    logger.warn("No solid block to attach ladder at height {} in {} direction, placing anyway", i, facing.asString());
+                    logger.warn("No solid block to attach ladder at height {} in {} direction, placing anyway", i, facing.getSerializedName());
                 }
 
-                BlockState ladderState = block.getDefaultState()
-                    .with(Properties.HORIZONTAL_FACING, facing);
+                BlockState ladderState = block.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, facing);
 
                 sink.setBlockState(pos, ladderState);
                 blocksPlaced++;
@@ -584,7 +586,7 @@ public class PrefabEndpointCore {
             Map<String, Integer> startPosition = Map.of("x", request.x, "y", request.y, "z", request.z);
             Map<String, Integer> endPosition = Map.of("x", request.x, "y", request.y + actualHeight - 1, "z", request.z);
 
-            return new LadderResult(true, null, worldKey.getValue().toString(), blocksPlaced, facing.asString(), startPosition, endPosition);
+            return new LadderResult(true, null, worldKey.identifier().toString(), blocksPlaced, facing.getSerializedName(), startPosition, endPosition);
         } catch (Exception e) {
             logger.error("Error placing ladder prefab", e);
             return new LadderResult(false, "Exception during ladder placement: " + e.getMessage(), null, 0, null, null, null);
@@ -594,8 +596,8 @@ public class PrefabEndpointCore {
     // Ladder attachment validation helper methods
 
     private boolean checkSolidBlockInDirection(BlockSink sink, BlockPos pos, Direction facing) {
-        BlockPos attachPos = pos.offset(facing);
-        return sink.getBlockState(attachPos).isSolidBlock(sink.world(), attachPos);
+        BlockPos attachPos = pos.relative(facing);
+        return sink.getBlockState(attachPos).isRedstoneConductor(sink.world(), attachPos);
     }
 
     private boolean validateLadderAttachment(BlockSink sink, int x, int y, int z, int height, Direction facing) {
@@ -639,7 +641,7 @@ public class PrefabEndpointCore {
             for (int i = 0; i < height; i++) {
                 BlockPos pos = new BlockPos(x, y + i, z);
                 if (checkSolidBlockInDirection(sink, pos, dir)) {
-                    logger.info("Fallback: Found minimal attachment in {} direction", dir.asString());
+                    logger.info("Fallback: Found minimal attachment in {} direction", dir.getSerializedName());
                     return dir;
                 }
             }
@@ -648,16 +650,16 @@ public class PrefabEndpointCore {
         for (Direction dir : directions) {
             BlockPos basePos = new BlockPos(x, y, z);
             if (checkSolidBlockInDirection(sink, basePos, dir)) {
-                logger.info("Fallback: Found base-level attachment in {} direction", dir.asString());
+                logger.info("Fallback: Found base-level attachment in {} direction", dir.getSerializedName());
                 return dir;
             }
         }
 
         for (Direction dir : directions) {
             BlockPos basePos = new BlockPos(x, y, z);
-            BlockPos extendedPos = basePos.offset(dir).offset(dir);
-            if (sink.getBlockState(extendedPos).isSolidBlock(sink.world(), extendedPos)) {
-                logger.info("Fallback: Found extended attachment in {} direction", dir.asString());
+            BlockPos extendedPos = basePos.relative(dir).relative(dir);
+            if (sink.getBlockState(extendedPos).isRedstoneConductor(sink.world(), extendedPos)) {
+                logger.info("Fallback: Found extended attachment in {} direction", dir.getSerializedName());
                 return dir;
             }
         }
@@ -737,31 +739,31 @@ public class PrefabEndpointCore {
                     : new BlockPos(baseX + w, y, z);
                 
                 // Clear space above for walking (4 blocks)
-                sink.setBlockState(currentPos.up(), Blocks.AIR.getDefaultState());
-                sink.setBlockState(currentPos.up(2), Blocks.AIR.getDefaultState());
-                sink.setBlockState(currentPos.up(3), Blocks.AIR.getDefaultState());
-                sink.setBlockState(currentPos.up(4), Blocks.AIR.getDefaultState());
+                sink.setBlockState(currentPos.above(), Blocks.AIR.defaultBlockState());
+                sink.setBlockState(currentPos.above(2), Blocks.AIR.defaultBlockState());
+                sink.setBlockState(currentPos.above(3), Blocks.AIR.defaultBlockState());
+                sink.setBlockState(currentPos.above(4), Blocks.AIR.defaultBlockState());
 
                 boolean useStair = (i == 0) ? (nextY != y) : (y != prevY);
 
                 if (useStair) {
-                    BlockState stairState = stairBlock.getDefaultState()
-                        .with(Properties.HORIZONTAL_FACING, stairBlockFacing)
-                        .with(Properties.BLOCK_HALF, BlockHalf.BOTTOM)
-                        .with(Properties.STAIR_SHAPE, StairShape.STRAIGHT);
+                    BlockState stairState = stairBlock.defaultBlockState()
+                        .setValue(BlockStateProperties.HORIZONTAL_FACING, stairBlockFacing)
+                        .setValue(BlockStateProperties.HALF, Half.BOTTOM)
+                        .setValue(BlockStateProperties.STAIRS_SHAPE, StairsShape.STRAIGHT);
                     sink.setBlockState(currentPos, stairState);
                 } else {
-                    sink.setBlockState(currentPos, baseBlock.getDefaultState());
+                    sink.setBlockState(currentPos, baseBlock.defaultBlockState());
                 }
                 blocksPlaced++;
 
                 if (req.fill_support) {
-                    BlockPos fillPos = currentPos.down();
+                    BlockPos fillPos = currentPos.below();
                     int minY = Math.min(req.start_y, req.end_y) - 1;
                     while (fillPos.getY() >= minY && sink.getBlockState(fillPos).isAir()) {
-                        sink.setBlockState(fillPos, baseBlock.getDefaultState());
+                        sink.setBlockState(fillPos, baseBlock.defaultBlockState());
                         blocksPlaced++;
-                        fillPos = fillPos.down();
+                        fillPos = fillPos.below();
                     }
                 }
             }
@@ -798,12 +800,12 @@ public class PrefabEndpointCore {
                 boolean east = shouldConnectEast(sink, pos, paneBlock);
                 boolean west = shouldConnectWest(sink, pos, paneBlock);
 
-                BlockState paneState = paneBlock.getDefaultState()
-                    .with(Properties.NORTH, north)
-                    .with(Properties.SOUTH, south)
-                    .with(Properties.EAST, east)
-                    .with(Properties.WEST, west)
-                    .with(Properties.WATERLOGGED, req.waterlogged);
+                BlockState paneState = paneBlock.defaultBlockState()
+                    .setValue(BlockStateProperties.NORTH, north)
+                    .setValue(BlockStateProperties.SOUTH, south)
+                    .setValue(BlockStateProperties.EAST, east)
+                    .setValue(BlockStateProperties.WEST, west)
+                    .setValue(BlockStateProperties.WATERLOGGED, req.waterlogged);
 
                 sink.setBlockState(pos, paneState);
                 panesPlaced++;
@@ -816,46 +818,37 @@ public class PrefabEndpointCore {
     private boolean shouldConnectNorth(BlockSink sink, BlockPos pos, Block paneBlock) {
         BlockPos northPos = pos.north();
         BlockState northState = sink.getBlockState(northPos);
-        return northState.getBlock() == paneBlock || northState.isSolidBlock(sink.world(), northPos);
+        return northState.getBlock() == paneBlock || northState.isRedstoneConductor(sink.world(), northPos);
     }
 
     private boolean shouldConnectSouth(BlockSink sink, BlockPos pos, Block paneBlock) {
         BlockPos southPos = pos.south();
         BlockState southState = sink.getBlockState(southPos);
-        return southState.getBlock() == paneBlock || southState.isSolidBlock(sink.world(), southPos);
+        return southState.getBlock() == paneBlock || southState.isRedstoneConductor(sink.world(), southPos);
     }
 
     private boolean shouldConnectEast(BlockSink sink, BlockPos pos, Block paneBlock) {
         BlockPos eastPos = pos.east();
         BlockState eastState = sink.getBlockState(eastPos);
-        return eastState.getBlock() == paneBlock || eastState.isSolidBlock(sink.world(), eastPos);
+        return eastState.getBlock() == paneBlock || eastState.isRedstoneConductor(sink.world(), eastPos);
     }
 
     private boolean shouldConnectWest(BlockSink sink, BlockPos pos, Block paneBlock) {
         BlockPos westPos = pos.west();
         BlockState westState = sink.getBlockState(westPos);
-        return westState.getBlock() == paneBlock || westState.isSolidBlock(sink.world(), westPos);
+        return westState.getBlock() == paneBlock || westState.isRedstoneConductor(sink.world(), westPos);
     }
 
     private SignText createSignText(String[] lines, Boolean glowing) {
-        // Ensure we have exactly MAX_SIGN_LINES lines (pad with empty if needed)
-        Text[] textLines = new Text[MAX_SIGN_LINES];
+        // Exactly MAX_SIGN_LINES lines, padded with empty ones
+        List<Component> textLines = new ArrayList<>(MAX_SIGN_LINES);
         for (int i = 0; i < MAX_SIGN_LINES; i++) {
-            if (i < lines.length && lines[i] != null) {
-                textLines[i] = Text.literal(lines[i]);
-            } else {
-                textLines[i] = Text.literal("");
-            }
+            textLines.add(Component.literal(i < lines.length && lines[i] != null ? lines[i] : ""));
         }
-
-        // filteredMessages - same as regular messages for now
-        Text[] filteredLines = new Text[MAX_SIGN_LINES];
-        System.arraycopy(textLines, 0, filteredLines, 0, 4);
-
         return new SignText(
             textLines,
-            filteredLines,
-            net.minecraft.util.DyeColor.BLACK, // default color
+            textLines, // filtered messages: same as the regular ones for now
+            net.minecraft.world.item.DyeColor.BLACK, // default color
             glowing != null && glowing // hasGlowingText
         );
     }

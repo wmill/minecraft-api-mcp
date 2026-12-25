@@ -1,34 +1,33 @@
 package ca.waltermiller.mcpapi.access;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.CampfireBlock;
-import net.minecraft.block.DoorBlock;
-import net.minecraft.block.FenceGateBlock;
-import net.minecraft.block.TrapdoorBlock;
-import net.minecraft.registry.tag.BlockTags;
-import net.minecraft.registry.tag.FluidTags;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.Heightmap;
-
 import java.util.IdentityHashMap;
 import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 /** Server-thread adapter; never loads or generates chunks (callers check {@link #chunkLoaded} first). */
 public final class WorldAccessTerrain implements AccessTerrain {
-    private final ServerWorld world;
-    private final BlockPos.Mutable cursor = new BlockPos.Mutable();
+    private final ServerLevel world;
+    private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
     private final Map<BlockState, AccessCell> byState = new IdentityHashMap<>();
 
-    public WorldAccessTerrain(ServerWorld world) { this.world = world; }
+    public WorldAccessTerrain(ServerLevel world) { this.world = world; }
 
-    public ServerWorld world() { return world; }
-    public int bottomY() { return world.getBottomY(); }
-    public int topYInclusive() { return world.getTopYInclusive(); }
-    public boolean chunkLoaded(int chunkX, int chunkZ) { return world.getChunkManager().getWorldChunk(chunkX, chunkZ) != null; }
-    public int skyY(int x, int z) { return world.getTopY(Heightmap.Type.MOTION_BLOCKING, x, z); }
+    public ServerLevel world() { return world; }
+    public int bottomY() { return world.getMinY(); }
+    public int topYInclusive() { return world.getMaxY(); }
+    public boolean chunkLoaded(int chunkX, int chunkZ) { return world.getChunkSource().getChunkNow(chunkX, chunkZ) != null; }
+    public int skyY(int x, int z) { return world.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z); }
 
     public AccessCell cell(int x, int y, int z) {
         cursor.set(x, y, z);
@@ -43,28 +42,28 @@ public final class WorldAccessTerrain implements AccessTerrain {
     private AccessCell describe(BlockState state) {
         var shape = state.getCollisionShape(world, cursor);
         boolean solid = !shape.isEmpty();
-        double top = solid ? shape.getMax(Direction.Axis.Y) : 0;
+        double top = solid ? shape.max(Direction.Axis.Y) : 0;
         var fluid = state.getFluidState();
-        boolean water = fluid.isIn(FluidTags.WATER) && !solid;
-        boolean lava = fluid.isIn(FluidTags.LAVA);
-        boolean hazard = state.isIn(BlockTags.FIRE)
-            || state.isOf(Blocks.MAGMA_BLOCK) || state.isOf(Blocks.CACTUS) || state.isOf(Blocks.SWEET_BERRY_BUSH)
-            || state.isOf(Blocks.POWDER_SNOW) || state.isOf(Blocks.WITHER_ROSE)
-            || state.isOf(Blocks.NETHER_PORTAL) || state.isOf(Blocks.END_PORTAL) || state.isOf(Blocks.END_GATEWAY)
-            || (state.isIn(BlockTags.CAMPFIRES) && state.contains(CampfireBlock.LIT) && state.get(CampfireBlock.LIT));
+        boolean water = fluid.is(FluidTags.WATER) && !solid;
+        boolean lava = fluid.is(FluidTags.LAVA);
+        boolean hazard = state.is(BlockTags.FIRE)
+            || state.is(Blocks.MAGMA_BLOCK) || state.is(Blocks.CACTUS) || state.is(Blocks.SWEET_BERRY_BUSH)
+            || state.is(Blocks.POWDER_SNOW) || state.is(Blocks.WITHER_ROSE)
+            || state.is(Blocks.NETHER_PORTAL) || state.is(Blocks.END_PORTAL) || state.is(Blocks.END_GATEWAY)
+            || (state.is(BlockTags.CAMPFIRES) && state.hasProperty(CampfireBlock.LIT) && state.getValue(CampfireBlock.LIT));
         AccessCell.Openable openable = AccessCell.Openable.NONE;
         boolean open = false;
         if (state.getBlock() instanceof DoorBlock door) {
-            openable = door.getBlockSetType().canOpenByHand() ? AccessCell.Openable.WOOD : AccessCell.Openable.IRON;
-            open = state.get(DoorBlock.OPEN);
-        } else if (state.getBlock() instanceof TrapdoorBlock) {
-            openable = state.isOf(Blocks.IRON_TRAPDOOR) ? AccessCell.Openable.IRON : AccessCell.Openable.WOOD;
-            open = state.get(TrapdoorBlock.OPEN);
+            openable = door.type().canOpenByHand() ? AccessCell.Openable.WOOD : AccessCell.Openable.IRON;
+            open = state.getValue(DoorBlock.OPEN);
+        } else if (state.getBlock() instanceof TrapDoorBlock) {
+            openable = state.is(Blocks.IRON_TRAPDOOR) ? AccessCell.Openable.IRON : AccessCell.Openable.WOOD;
+            open = state.getValue(TrapDoorBlock.OPEN);
         } else if (state.getBlock() instanceof FenceGateBlock) {
             openable = AccessCell.Openable.WOOD;
-            open = state.get(FenceGateBlock.OPEN);
+            open = state.getValue(FenceGateBlock.OPEN);
         }
-        return new AccessCell(solid, top, state.isIn(BlockTags.CLIMBABLE), water, lava, hazard,
-            state.isIn(BlockTags.STAIRS), openable, open);
+        return new AccessCell(solid, top, state.is(BlockTags.CLIMBABLE), water, lava, hazard,
+            state.is(BlockTags.STAIRS), openable, open);
     }
 }

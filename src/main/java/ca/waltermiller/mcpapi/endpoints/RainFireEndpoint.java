@@ -8,16 +8,15 @@ import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.arealock.AreaLockException;
 import io.javalin.Javalin;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.registry.RegistryKey;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.Heightmap;
-import net.minecraft.world.World;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
@@ -53,8 +52,8 @@ public class RainFireEndpoint extends APIEndpoint {
                 return;
             }
 
-            RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(req.world);
-            ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+            ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(req.world);
+            ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
             if (world == null) {
                 ctx.status(400).json(Map.of("error", "Unknown world: " + req.world));
                 return;
@@ -81,10 +80,10 @@ public class RainFireEndpoint extends APIEndpoint {
         });
     }
 
-    private RainFireResult rainFire(ServerWorld world, RegistryKey<World> worldKey, RainFireRequest req, String lockId) {
+    private RainFireResult rainFire(ServerLevel world, ResourceKey<Level> worldKey, RainFireRequest req, String lockId) {
         try {
             WorldBlockSink sink = new WorldBlockSink(world);
-            BlockState fireState = Blocks.FIRE.getDefaultState();
+            BlockState fireState = Blocks.FIRE.defaultBlockState();
             Random random = req.seed != null
                 ? new Random(req.seed)
                 : ThreadLocalRandom.current();
@@ -95,8 +94,8 @@ public class RainFireEndpoint extends APIEndpoint {
             java.util.List<BlockPos> targets = new java.util.ArrayList<>();
             AreaBounds bounds = null;
 
-            BlockPos.Mutable placePos = new BlockPos.Mutable();
-            BlockPos.Mutable belowPos = new BlockPos.Mutable();
+            BlockPos.MutableBlockPos placePos = new BlockPos.MutableBlockPos();
+            BlockPos.MutableBlockPos belowPos = new BlockPos.MutableBlockPos();
 
             for (int dx = -r; dx <= r; dx++) {
                 for (int dz = -r; dz <= r; dz++) {
@@ -106,37 +105,37 @@ public class RainFireEndpoint extends APIEndpoint {
 
                     int x = req.x + dx;
                     int z = req.z + dz;
-                    int y = world.getTopY(Heightmap.Type.WORLD_SURFACE, x, z);
+                    int y = world.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
 
                     belowPos.set(x, y - 1, z);
                     BlockState below = world.getBlockState(belowPos);
                     if (below.isAir()
-                        || below.isOf(Blocks.WATER)
-                        || below.isOf(Blocks.LAVA)
-                        || below.isOf(Blocks.FIRE)) {
+                        || below.is(Blocks.WATER)
+                        || below.is(Blocks.LAVA)
+                        || below.is(Blocks.FIRE)) {
                         continue;
                     }
 
                     placePos.set(x, y, z);
-                    targets.add(placePos.toImmutable());
+                    targets.add(placePos.immutable());
                     AreaBounds point = new AreaBounds(x, y, z, x, y, z);
                     bounds = bounds == null ? point : bounds.union(point);
                 }
             }
 
-            int firesPlaced = locks.execute(worldKey.getValue().toString(), bounds, lockId, () -> {
+            int firesPlaced = locks.execute(worldKey.identifier().toString(), bounds, lockId, () -> {
                 int count = 0;
                 for (BlockPos target : targets) {
-                    if (sink.setBlockState(target, fireState, Block.NOTIFY_ALL)) count++;
+                    if (sink.setBlockState(target, fireState, Block.UPDATE_ALL)) count++;
                 }
                 return count;
             }, count -> count > 0);
 
             LOGGER.info("rain_fire placed {} fires across {} columns at ({}, {}) r={} density={} in world {}",
-                firesPlaced, columnsConsidered, req.x, req.z, r, req.density, worldKey.getValue());
+                firesPlaced, columnsConsidered, req.x, req.z, r, req.density, worldKey.identifier());
 
             return new RainFireResult(
-                true, null, worldKey.getValue().toString(),
+                true, null, worldKey.identifier().toString(),
                 firesPlaced, columnsConsidered,
                 Map.of("x", req.x, "z", req.z), r, req.density);
         } catch (AreaLockException e) {

@@ -6,9 +6,9 @@ import ca.waltermiller.mcpapi.buildtask.model.BuildTask;
 import ca.waltermiller.mcpapi.buildtask.service.TaskDataValidator;
 import ca.waltermiller.mcpapi.preview.BlockSink;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import net.minecraft.registry.RegistryKey;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.World;
+import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -182,7 +182,7 @@ public class TaskExecutor {
         }
     }
 
-    private RegistryKey<World> resolveWorldKey(String worldString) {
+    private ResourceKey<Level> resolveWorldKey(String worldString) {
         return WorldResolver.resolveWorldKey(worldString);
     }
 

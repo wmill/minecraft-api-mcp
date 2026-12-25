@@ -3,9 +3,9 @@
 # Alternative Fabric API download using Modrinth API
 # This script uses the Modrinth API to get the correct download URL
 
-FABRIC_API_VERSION="0.128.1+1.21.7"
+FABRIC_API_VERSION="0.170.1+26.4.1"
 MODRINTH_PROJECT_ID="P7dR8mSH"  # Fabric API project ID
-OUTPUT_FILE="mods/fabric-api-0.128.1+1.21.7.jar"
+OUTPUT_FILE="mods/fabric-api-0.170.1+26.4.1.jar"
 
 # Create mods directory
 mkdir -p mods

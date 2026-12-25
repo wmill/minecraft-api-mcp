@@ -1,23 +1,23 @@
 package ca.waltermiller.mcpapi.preview;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Pass-through BlockSink that applies writes directly to a ServerWorld.
+ * Pass-through BlockSink that applies writes directly to a ServerLevel.
  * This preserves current task execution behavior.
  */
 public final class WorldBlockSink implements BlockSink {
-    private final ServerWorld world;
+    private final ServerLevel world;
 
-    public WorldBlockSink(ServerWorld world) {
+    public WorldBlockSink(ServerLevel world) {
         this.world = world;
     }
 
     @Override
     public boolean setBlockState(BlockPos pos, BlockState state, int flags) {
-        return world.setBlockState(pos, state, flags);
+        return world.setBlock(pos, state, flags);
     }
 
     @Override
@@ -26,7 +26,7 @@ public final class WorldBlockSink implements BlockSink {
     }
 
     @Override
-    public ServerWorld world() {
+    public ServerLevel world() {
         return world;
     }
 }

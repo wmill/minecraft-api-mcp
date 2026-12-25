@@ -38,6 +38,6 @@ public class PrefabEndpointCoreTest {
     void previewSignTextNeverAccessesLiveBlockEntity() {
         var recorder = new ca.waltermiller.mcpapi.preview.RecordingBlockSink(null);
         // Any live-world access would fail: preview sign text must be skipped entirely.
-        assertDoesNotThrow(() -> core.applySignText(recorder, net.minecraft.util.math.BlockPos.ORIGIN, new SignRequest()));
+        assertDoesNotThrow(() -> core.applySignText(recorder, net.minecraft.core.BlockPos.ZERO, new SignRequest()));
     }
 }

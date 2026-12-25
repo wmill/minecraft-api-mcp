@@ -23,7 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 
@@ -117,7 +117,7 @@ public final class TerrainSmoothEndpoint {
         }
     }
 
-    private record Applied(NbtCompound snapshot, TerrainRewriter.Written written) {}
+    private record Applied(CompoundTag snapshot, TerrainRewriter.Written written) {}
 
     private final Executor serverThread;
     private final Function<String, Target> resolve;
@@ -131,9 +131,9 @@ public final class TerrainSmoothEndpoint {
                                  SurveyOccupancy occupancy, SnapshotStore snapshots) {
         this(app, server::execute, name -> {
             var key = WorldResolver.resolveWorldKey(name);
-            var world = key == null ? null : server.getWorld(key);
+            var world = key == null ? null : server.getLevel(key);
             if (world == null) throw new RequestException("Unknown world: " + name);
-            return new Target(key.getValue().toString(), new WorldTerrainAccess(world));
+            return new Target(key.identifier().toString(), new WorldTerrainAccess(world));
         }, locks, occupancy, snapshots, logger);
     }
 
@@ -276,7 +276,7 @@ public final class TerrainSmoothEndpoint {
             }
         }
         if (changed > 0) throw new TerrainChangedException(changed);
-        NbtCompound snapshot = snapshots != null && snapshots.fits(bounds) ? access.capture(bounds) : null;
+        CompoundTag snapshot = snapshots != null && snapshots.fits(bounds) ? access.capture(bounds) : null;
         TerrainRewriter.Written written = TerrainRewriter.apply(access, req.minX(), req.minZ(), region, plan.heights());
         try {
             access.placed(bounds);

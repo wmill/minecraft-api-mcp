@@ -25,11 +25,10 @@ import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import ca.waltermiller.mcpapi.snapshot.SnapshotRestorer;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
-import net.minecraft.registry.RegistryKey;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.world.World;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -543,8 +542,8 @@ public class BuildTaskEndpoint extends APIEndpoint {
         if (!snapshots.exists(buildId, redo)) {
             throw new IllegalArgumentException("No " + action + " snapshot exists for this build");
         }
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(build.getWorld());
-        ServerWorld world = worldKey == null ? null : server.getWorld(worldKey);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(build.getWorld());
+        ServerLevel world = worldKey == null ? null : server.getLevel(worldKey);
         // Per block (by bounding box when the world can't be read): a later build conflicts only if the restore would erase blocks of it that are still standing.
         RestoreConflicts.Report conflicts = RestoreConflictCheck.check(buildService, snapshots, world, build, bounds,
             snapshots.load(buildId, redo).orElse(null));
@@ -558,11 +557,11 @@ public class BuildTaskEndpoint extends APIEndpoint {
             return new RestoreResponse(409, body);
         }
         if (world == null) throw new IllegalArgumentException("Unknown world: " + build.getWorld());
-        return locks.execute(worldKey.getValue().toString(), bounds, lockId, () -> {
+        return locks.execute(worldKey.identifier().toString(), bounds, lockId, () -> {
             try {
                 new SnapshotRestorer(snapshots).restore(buildId, redo,
                     () -> RegionSnapshot.capture(world, bounds),
-                    snapshot -> RegionSnapshot.restore(world, server.getStructureTemplateManager().createTemplate(snapshot), bounds),
+                    snapshot -> RegionSnapshot.restore(world, ca.waltermiller.mcpapi.snapshot.StructureNbt.load(snapshot), bounds),
                     () -> {
                         if (redo) buildService.markRestored(build);
                         else buildService.markReverted(build);
@@ -667,17 +666,17 @@ public class BuildTaskEndpoint extends APIEndpoint {
             }
             BuildService.NbtPlacement placement = found.get();
             if (placement.type() != TaskType.NBT_STRUCTURE) throw new IllegalArgumentException("Only NBT structure placements can be verified");
-            net.minecraft.nbt.NbtCompound template = snapshots.loadTemplate(buildId).orElseThrow(() -> new IllegalArgumentException(
+            net.minecraft.nbt.CompoundTag template = snapshots.loadTemplate(buildId).orElseThrow(() -> new IllegalArgumentException(
                 "No placed template was saved for this build (placed before verification support, or the save failed)"));
             Build build = placement.build();
-            RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(build.getWorld());
-            ServerWorld world = worldKey == null ? null : server.getWorld(worldKey);
+            ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(build.getWorld());
+            ServerLevel world = worldKey == null ? null : server.getLevel(worldKey);
             if (world == null) throw new IllegalArgumentException("Unknown world: " + build.getWorld());
             AreaBounds bounds = PlacementBounds.structure(placement.x(), placement.y(), placement.z(),
                 placement.sizeX(), placement.sizeY(), placement.sizeZ(), placement.rotation());
-            net.minecraft.structure.StructurePlacementData data = new net.minecraft.structure.StructurePlacementData()
-                .setRotation(net.minecraft.util.BlockRotation.valueOf(placement.rotation()));
-            net.minecraft.util.math.BlockPos pos = new net.minecraft.util.math.BlockPos(placement.x(), placement.y(), placement.z());
+            net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings data = new net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings()
+                .setRotation(net.minecraft.world.level.block.Rotation.valueOf(placement.rotation()));
+            net.minecraft.core.BlockPos pos = new net.minecraft.core.BlockPos(placement.x(), placement.y(), placement.z());
 
             CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
             OperationHttp.dispatch(server::execute, () -> {
@@ -976,8 +975,8 @@ public class BuildTaskEndpoint extends APIEndpoint {
             tasks.sort(Comparator.comparingInt(BuildTask::getTaskOrder));
             for (BuildTask task : tasks) taskExecutor.validateDimensions(task);
 
-            RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(build.getWorld());
-            ServerWorld serverWorld = worldKey != null ? server.getWorld(worldKey) : null;
+            ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(build.getWorld());
+            ServerLevel serverWorld = worldKey != null ? server.getLevel(worldKey) : null;
             if (serverWorld == null) {
                 ctx.status(400).json(Map.of("error", "World not loaded: " + build.getWorld()));
                 return;

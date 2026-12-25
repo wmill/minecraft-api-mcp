@@ -1,9 +1,9 @@
 package ca.waltermiller.mcpapi.preview;
 
-import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import javax.imageio.ImageIO;
+import net.minecraft.core.BlockPos;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.util.HashMap;

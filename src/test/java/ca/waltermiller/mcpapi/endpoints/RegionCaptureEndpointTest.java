@@ -5,10 +5,10 @@ import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.endpoints.RegionCaptureRequest.RegionException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javalin.Javalin;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtInt;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtList;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -41,7 +41,7 @@ class RegionCaptureEndpointTest {
                     return bounds.max_x() > 1000 ? List.of(Map.of("x", 63, "z", 0)) : List.of();
                 }
                 @Override public byte[] capture(AreaBounds bounds) { captured.add(bounds); return NBT; }
-                @Override public byte[] composite(AreaBounds bounds, NbtCompound template, RegionCaptureRequest.Proposal proposal) {
+                @Override public byte[] composite(AreaBounds bounds, CompoundTag template, RegionCaptureRequest.Proposal proposal) {
                     throw new AssertionError("not a composite");
                 }
             };
@@ -91,7 +91,7 @@ class RegionCaptureEndpointTest {
                     return bounds.min_x() < -1000 ? List.of(Map.of("x", -63, "z", 0)) : List.of();
                 }
                 @Override public byte[] capture(AreaBounds bounds) { throw new AssertionError("not a capture"); }
-                @Override public byte[] composite(AreaBounds bounds, NbtCompound template, RegionCaptureRequest.Proposal proposal) {
+                @Override public byte[] composite(AreaBounds bounds, CompoundTag template, RegionCaptureRequest.Proposal proposal) {
                     calls.add(new Object[] {bounds, template, proposal});
                     return NBT;
                 }
@@ -110,7 +110,7 @@ class RegionCaptureEndpointTest {
             assertThat(ok.headers().firstValue("X-Region-Origin")).contains("3,61,14");
             // A neighbour's roof at y 75 raises the default top (65 + 4) to include it.
             assertThat(calls.getLast()[0]).isEqualTo(new AreaBounds(3, 61, 14, 16, 75, 28));
-            assertThat(((NbtCompound) calls.getLast()[1]).getListOrEmpty("size").getInt(0, 0)).isEqualTo(3);
+            assertThat(((CompoundTag) calls.getLast()[1]).getListOrEmpty("size").getIntOr(0, 0)).isEqualTo(3);
             assertThat(((RegionCaptureRequest.Proposal) calls.getLast()[2]).rotation()).isEqualTo("CLOCKWISE_90");
             var explicit = post(app, template, Map.of("x", "10", "y", "64", "z", "20", "rotation", "clockwise_90", "above", "4"));
             assertThat(explicit.headers().firstValue("X-Region-Size")).contains("14,9,15");
@@ -133,9 +133,9 @@ class RegionCaptureEndpointTest {
     }
 
     private static byte[] template(int sx, int sy, int sz) throws Exception {
-        var nbt = new NbtCompound();
-        var size = new NbtList();
-        for (int v : new int[] {sx, sy, sz}) size.add(NbtInt.of(v));
+        var nbt = new CompoundTag();
+        var size = new ListTag();
+        for (int v : new int[] {sx, sy, sz}) size.add(IntTag.valueOf(v));
         nbt.put("size", size);
         var out = new ByteArrayOutputStream();
         NbtIo.writeCompressed(nbt, out);

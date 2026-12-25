@@ -34,7 +34,7 @@ public final class AreaMarkerEndpoint {
                 String player = string(body, "player", null);
                 respond(ctx, server, () -> {
                     var key = WorldResolver.resolveWorldKey(worldName);
-                    var world = key == null ? null : server.getWorld(key);
+                    var world = key == null ? null : server.getLevel(key);
                     if (world == null) throw new IllegalArgumentException("Unknown world: " + worldName);
                     if (player != null && world.getPlayers(p -> p.getName().getString().equalsIgnoreCase(player)).isEmpty()) {
                         throw new IllegalArgumentException("Target player must be online in the marker's world");

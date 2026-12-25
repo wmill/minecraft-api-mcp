@@ -70,7 +70,7 @@ def load_structure(path: Path) -> Structure:
     size_tag = root["size"]
     w, h, d = int(size_tag[0]), int(size_tag[1]), int(size_tag[2])
 
-    palette = [str(entry["Name"]) for entry in root["palette"]]
+    palette = [str(entry["Name"] if "Name" in entry else entry["id"]) for entry in root["palette"]]
     air_states = {i for i, name in enumerate(palette) if name in AIR_NAMES}
 
     grid = np.full((w, h, d), AIR, dtype=np.int16)

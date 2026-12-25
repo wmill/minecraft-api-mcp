@@ -3,17 +3,16 @@ package ca.waltermiller.mcpapi.endpoints;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.preview.BlockSink;
 import ca.waltermiller.mcpapi.preview.WorldBlockSink;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKey;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
-import net.minecraft.world.Heightmap;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import java.util.Map;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -52,19 +51,19 @@ public class BlocksEndpointCore {
         CompletableFuture<BlockSetResult> future = new CompletableFuture<>();
 
         // Validate world
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(request.world);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
 
-        ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
         if (world == null) {
             future.complete(new BlockSetResult(false, "Unknown world: " + worldKey, 0, 0, null, 400));
             return future;
         }
 
         logger.info("Setting blocks in world {} starting at ({}, {}, {})",
-            worldKey.getValue(), request.start_x, request.start_y, request.start_z);
+            worldKey.identifier(), request.start_x, request.start_y, request.start_z);
 
         // Execute on server thread
-        GuardedPlacement.submit(server::execute, locks, worldKey.getValue().toString(), lockId,
+        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
             () -> PlacementBounds.of(request), () -> setBlocksInto(new WorldBlockSink(world), request, worldKey), BlockSetResult::success, future);
 
         return future;
@@ -75,7 +74,7 @@ public class BlocksEndpointCore {
      * the sink is responsible for thread-safety if it touches the world. Split from setBlocks
      * so dry-run callers can pass a recording sink.
      */
-    public BlockSetResult setBlocksInto(BlockSink sink, BlockSetRequest request, RegistryKey<World> worldKey) {
+    public BlockSetResult setBlocksInto(BlockSink sink, BlockSetRequest request, ResourceKey<Level> worldKey) {
         try {
             int blocksSet = 0;
             int blocksSkipped = 0;
@@ -112,7 +111,7 @@ public class BlocksEndpointCore {
             logger.info("Block operation completed: {} blocks set, {} blocks skipped",
                 blocksSet, blocksSkipped);
 
-            return new BlockSetResult(true, null, blocksSet, blocksSkipped, worldKey.getValue().toString());
+            return new BlockSetResult(true, null, blocksSet, blocksSkipped, worldKey.identifier().toString());
         } catch (Exception e) {
             logger.error("Error setting blocks", e);
             return new BlockSetResult(false, "Exception during block setting: " + e.getMessage(), 0, 0, null);
@@ -132,9 +131,9 @@ public class BlocksEndpointCore {
         CompletableFuture<ChunkResult> future = new CompletableFuture<>();
         
         // Validate world
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(request.world);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
         
-        ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
         if (world == null) {
             future.complete(new ChunkResult(false, "Unknown world: " + worldKey, null, null, null, null, 400));
             return future;
@@ -147,7 +146,7 @@ public class BlocksEndpointCore {
         }
         
         logger.info("Getting chunk from world {} at ({}, {}, {}) with size {}x{}x{}", 
-            worldKey.getValue(), request.start_x, request.start_y, request.start_z, request.size_x, request.size_y, request.size_z);
+            worldKey.identifier(), request.start_x, request.start_y, request.start_z, request.size_x, request.size_y, request.size_z);
         
         // Execute on server thread
         ca.waltermiller.mcpapi.operation.OperationHttp.dispatch(server::execute, () -> {
@@ -177,7 +176,7 @@ public class BlocksEndpointCore {
                 Map<String, Integer> startPosition = Map.of("x", request.start_x, "y", request.start_y, "z", request.start_z);
                 Map<String, Integer> size = Map.of("x", request.size_x, "y", request.size_y, "z", request.size_z);
                 
-                future.complete(new ChunkResult(true, null, worldKey.getValue().toString(), startPosition, size, blocks));
+                future.complete(new ChunkResult(true, null, worldKey.identifier().toString(), startPosition, size, blocks));
                 
             } catch (Exception e) {
                 logger.error("Error getting chunk data", e);
@@ -200,9 +199,9 @@ public class BlocksEndpointCore {
         CompletableFuture<FillResult> future = new CompletableFuture<>();
         
         // Validate world
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(request.world);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
         
-        ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
         if (world == null) {
             future.complete(new FillResult(false, "Unknown world: " + worldKey, 0, 0, 0, null, null, 400));
             return future;
@@ -226,10 +225,10 @@ public class BlocksEndpointCore {
         }
         
         logger.info("Filling box in world {} from ({}, {}, {}) to ({}, {}, {}) with {} blocks of type {}",
-            worldKey.getValue(), minX, minY, minZ, maxX, maxY, maxZ, totalBlocks, request.block_type);
+            worldKey.identifier(), minX, minY, minZ, maxX, maxY, maxZ, totalBlocks, request.block_type);
 
         // Execute on server thread
-        GuardedPlacement.submit(server::execute, locks, worldKey.getValue().toString(), lockId,
+        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
             () -> PlacementBounds.of(request), () -> fillBoxInto(new WorldBlockSink(world), request, worldKey, minX, minY, minZ, maxX, maxY, maxZ, totalBlocks), FillResult::success, future);
 
         return future;
@@ -239,7 +238,7 @@ public class BlocksEndpointCore {
      * Core box-fill loop against a sink. Validates block identifier, expands into writes,
      * returns a FillResult. Runs synchronously on the caller's thread.
      */
-    public FillResult fillBoxInto(BlockSink sink, FillBoxRequest request, RegistryKey<World> worldKey,
+    public FillResult fillBoxInto(BlockSink sink, FillBoxRequest request, ResourceKey<Level> worldKey,
                                   int minX, int minY, int minZ, int maxX, int maxY, int maxZ, int totalBlocks) {
         CheckedDimensions.fill(minX, minY, minZ, maxX, maxY, maxZ);
         try {
@@ -248,16 +247,16 @@ public class BlocksEndpointCore {
                 return new FillResult(false, "Invalid block identifier: " + request.block_type, 0, 0, 0, null, null, 400);
             }
 
-            Block block = Registries.BLOCK.get(blockIdentifier);
+            Block block = BuiltInRegistries.BLOCK.getValue(blockIdentifier);
             if (block == null) {
                 return new FillResult(false, "Unknown block: " + request.block_type, 0, 0, 0, null, null, 400);
             }
 
-            BlockState blockState = block.getDefaultState();
+            BlockState blockState = block.defaultBlockState();
             int blocksSet = 0;
             int blocksFailed = 0;
 
-            int flags = request.notify_neighbors ? Block.NOTIFY_ALL : Block.NOTIFY_LISTENERS;
+            int flags = request.notify_neighbors ? Block.UPDATE_ALL : Block.UPDATE_CLIENTS;
 
             for (long lx = minX; lx <= maxX; lx++) {
                 int x = (int) lx;
@@ -282,7 +281,7 @@ public class BlocksEndpointCore {
                 "max", Map.of("x", maxX, "y", maxY, "z", maxZ)
             );
 
-            return new FillResult(true, null, blocksSet, blocksFailed, totalBlocks, worldKey.getValue().toString(), boxBounds);
+            return new FillResult(true, null, blocksSet, blocksFailed, totalBlocks, worldKey.identifier().toString(), boxBounds);
         } catch (Exception e) {
             logger.error("Error filling box", e);
             return new FillResult(false, "Exception during box fill: " + e.getMessage(), 0, 0, 0, null, null);
@@ -297,9 +296,9 @@ public class BlocksEndpointCore {
         CompletableFuture<HeightmapResult> future = new CompletableFuture<>();
         
         // Validate world
-        RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(request.world);
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
         
-        ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
         if (world == null) {
             future.complete(new HeightmapResult(false, "Unknown world: " + worldKey, null, null, null, null, null, null, 400));
             return future;
@@ -323,11 +322,11 @@ public class BlocksEndpointCore {
         }
         
         // Parse heightmap type
-        Heightmap.Type heightmapType;
+        Heightmap.Types heightmapType;
         try {
             heightmapType = request.heightmap_type != null 
-                ? Heightmap.Type.valueOf(request.heightmap_type.toUpperCase())
-                : Heightmap.Type.WORLD_SURFACE;
+                ? Heightmap.Types.valueOf(request.heightmap_type.toUpperCase())
+                : Heightmap.Types.WORLD_SURFACE;
         } catch (IllegalArgumentException e) {
             future.complete(new HeightmapResult(false, "Invalid heightmap type: " + request.heightmap_type + 
                 ". Valid types: WORLD_SURFACE, MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES, OCEAN_FLOOR", null, null, null, null, null, null, 400));
@@ -335,7 +334,7 @@ public class BlocksEndpointCore {
         }
         
         logger.info("Getting heightmap for world {} from ({}, {}) to ({}, {}) using {}", 
-            worldKey.getValue(), minX, minZ, maxX, maxZ, heightmapType);
+            worldKey.identifier(), minX, minZ, maxX, maxZ, heightmapType);
         
         // Execute on server thread
         ca.waltermiller.mcpapi.operation.OperationHttp.dispatch(server::execute, () -> {
@@ -352,7 +351,7 @@ public class BlocksEndpointCore {
                         int worldZ = minZ + z;
                         
                         // Get height using Minecraft's heightmap
-                        int height = world.getTopY(heightmapType, worldX, worldZ);
+                        int height = world.getHeight(heightmapType, worldX, worldZ);
                         heights[x][z] = height;
                         
                         // Track min/max for statistics
@@ -371,7 +370,7 @@ public class BlocksEndpointCore {
                 Map<String, Integer> size = Map.of("x", sizeX, "z", sizeZ);
                 Map<String, Integer> heightRange = Map.of("min", minHeight, "max", maxHeight);
                 
-                future.complete(new HeightmapResult(true, null, worldKey.getValue().toString(), areaBounds, size, heightmapType.toString(), heightRange, heights));
+                future.complete(new HeightmapResult(true, null, worldKey.identifier().toString(), areaBounds, size, heightmapType.toString(), heightRange, heights));
                 
             } catch (Exception e) {
                 logger.error("Error generating heightmap", e);
@@ -409,8 +408,8 @@ public class BlocksEndpointCore {
                     new TerrainSampleResult(false, heightmap.error(), heightmap, null));
             }
             CompletableFuture<TerrainSampleResult> future = new CompletableFuture<>();
-            RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(heightmap.world());
-            ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+            ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(heightmap.world());
+            ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
             if (world == null) {
                 future.complete(new TerrainSampleResult(false, "Unknown world: " + heightmap.world(), heightmap, null, 400));
                 return future;
@@ -421,12 +420,12 @@ public class BlocksEndpointCore {
             ca.waltermiller.mcpapi.operation.OperationHttp.dispatch(server::execute, () -> {
                 try {
                     String[][] blocks = new String[heights.length][];
-                    BlockPos.Mutable pos = new BlockPos.Mutable();
+                    BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
                     for (int x = 0; x < heights.length; x++) {
                         blocks[x] = new String[heights[x].length];
                         for (int z = 0; z < heights[x].length; z++) {
                             pos.set(minX + x, heights[x][z] - 1, minZ + z);
-                            blocks[x][z] = Registries.BLOCK.getId(world.getBlockState(pos).getBlock()).toString();
+                            blocks[x][z] = BuiltInRegistries.BLOCK.getKey(world.getBlockState(pos).getBlock()).toString();
                         }
                     }
                     future.complete(new TerrainSampleResult(true, null, heightmap, blocks));

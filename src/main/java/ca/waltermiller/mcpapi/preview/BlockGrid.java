@@ -1,14 +1,13 @@
 package ca.waltermiller.mcpapi.preview;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Sparse voxel container built from RecordingBlockSink.placedBlocks(). Stores
@@ -39,14 +38,14 @@ public final class BlockGrid {
         return from(placed, (Function<BlockPos, BlockState>) null, 0);
     }
 
-    public static BlockGrid from(Map<BlockPos, BlockState> placed, ServerWorld world, int terrainMargin) {
+    public static BlockGrid from(Map<BlockPos, BlockState> placed, ServerLevel world, int terrainMargin) {
         return from(placed, terrainMargin > 0 && world != null ? world::getBlockState : null, terrainMargin);
     }
 
     static BlockGrid from(Map<BlockPos, BlockState> placed, Function<BlockPos, BlockState> terrainLookup, int terrainMargin) {
         Map<BlockPos, String> placedIds = new LinkedHashMap<>(placed.size());
         for (Map.Entry<BlockPos, BlockState> entry : placed.entrySet()) {
-            String id = Registries.BLOCK.getId(entry.getValue().getBlock()).toString();
+            String id = BuiltInRegistries.BLOCK.getKey(entry.getValue().getBlock()).toString();
             if (!isAir(id)) {
                 placedIds.put(entry.getKey(), id);
             }
@@ -56,7 +55,7 @@ public final class BlockGrid {
                 ? null
                 : pos -> {
                     BlockState state = terrainLookup.apply(pos);
-                    return state == null ? null : Registries.BLOCK.getId(state.getBlock()).toString();
+                    return state == null ? null : BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
                 };
         return fromIds(placedIds, terrainIdLookup, terrainMargin);
     }

@@ -1,18 +1,17 @@
 package ca.waltermiller.mcpapi.marker;
 
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.network.packet.s2c.play.EntitiesDestroyS2CPacket;
-import net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket;
-import net.minecraft.network.packet.s2c.play.EntityTrackerUpdateS2CPacket;
-import net.minecraft.particle.DustParticleEffect;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.entity.decoration.Brightness;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Brightness;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.phys.Vec3;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.Map;
@@ -22,12 +21,12 @@ import java.util.UUID;
 public final class AreaMarkerService {
     private final TemporaryMarkers<Marker> markers = new TemporaryMarkers<>(Clock.systemUTC(), Marker::clear);
 
-    public Map<String, Object> create(ServerWorld world, MarkerSpec spec, String player) {
-        if (spec.bounds().min_y() < world.getBottomY() || spec.bounds().max_y() >= world.getTopYInclusive()) {
+    public Map<String, Object> create(ServerLevel world, MarkerSpec spec, String player) {
+        if (spec.bounds().min_y() < world.getMinY() || spec.bounds().max_y() >= world.getMaxY()) {
             throw new IllegalArgumentException("Marker bounds must leave room for the outline inside the world's height limits");
         }
         var entry = markers.add(spec.durationSeconds(), () -> new Marker(world, spec, player));
-        return Map.of("success", true, "marker_id", entry.id(), "world", world.getRegistryKey().getValue().toString(),
+        return Map.of("success", true, "marker_id", entry.id(), "world", world.dimension().identifier().toString(),
             "bounds", spec.bounds(), "label", spec.label(), "color", spec.color(),
             "duration_seconds", spec.durationSeconds(), "expires_at", entry.expires().toString());
     }
@@ -38,8 +37,8 @@ public final class AreaMarkerService {
 
     public void tick(MinecraftServer server) {
         markers.expire();
-        if (server.getTicks() % 10 == 0) {
-            for (var entry : markers.entries()) entry.value().show(server.getTicks() % 40 == 0);
+        if (server.getTickCount() % 10 == 0) {
+            for (var entry : markers.entries()) entry.value().show(server.getTickCount() % 40 == 0);
         }
     }
 
@@ -48,27 +47,27 @@ public final class AreaMarkerService {
     }
 
     private static final class Marker {
-        final ServerWorld world;
+        final ServerLevel world;
         final MarkerSpec spec;
         final String player;
-        final DisplayEntity.TextDisplayEntity label;
-        final Map<UUID, ServerPlayerEntity> viewers = new HashMap<>();
+        final Display.TextDisplay label;
+        final Map<UUID, ServerPlayer> viewers = new HashMap<>();
         final java.util.List<MarkerSpec.Point> points;
-        final DustParticleEffect dust;
+        final DustParticleOptions dust;
 
-        Marker(ServerWorld world, MarkerSpec spec, String player) {
+        Marker(ServerLevel world, MarkerSpec spec, String player) {
             this.world = world;
             this.spec = spec;
             this.player = player;
-            points = spec.points(world.getTopYInclusive());
-            dust = new DustParticleEffect(MarkerSpec.COLORS.get(spec.color()), 1.5f);
-            label = new DisplayEntity.TextDisplayEntity(EntityType.TEXT_DISPLAY, world);
-            label.setPosition(spec.centerX(), Math.min(world.getTopYInclusive(), spec.bounds().max_y() + 2.0), spec.centerZ());
-            label.setText(Text.literal(spec.label()).withColor(MarkerSpec.COLORS.get(spec.color())));
-            label.setBillboardMode(DisplayEntity.BillboardMode.CENTER);
-            label.setBrightness(new Brightness(15, 15));
+            points = spec.points(world.getMaxY());
+            dust = new DustParticleOptions(MarkerSpec.COLORS.get(spec.color()), 1.5f);
+            label = new Display.TextDisplay(EntityTypes.TEXT_DISPLAY, world);
+            label.setPos(spec.centerX(), Math.min(world.getMaxY(), spec.bounds().max_y() + 2.0), spec.centerZ());
+            label.setText(Component.literal(spec.label()).withColor(MarkerSpec.COLORS.get(spec.color())));
+            label.setBillboardConstraints(Display.BillboardConstraints.CENTER);
+            label.setBrightnessOverride(new Brightness(15, 15));
             label.setViewRange(2);
-            label.setDisplayFlags((byte) (DisplayEntity.TextDisplayEntity.SHADOW_FLAG | DisplayEntity.TextDisplayEntity.SEE_THROUGH_FLAG));
+            label.setFlags((byte) (Display.TextDisplay.FLAG_SHADOW | Display.TextDisplay.FLAG_SEE_THROUGH));
         }
 
         void show(boolean refresh) {
@@ -77,27 +76,27 @@ public final class AreaMarkerService {
                 return false;
             });
             for (var viewer : world.getPlayers(this::visible)) {
-                if (!spec.label().isEmpty() && (refresh || viewers.get(viewer.getUuid()) != viewer)) {
+                if (!spec.label().isEmpty() && (refresh || viewers.get(viewer.getUUID()) != viewer)) {
                     // Refresh also repairs labels cleared by respawn/dimension packets.
                     hide(viewer);
-                    viewer.networkHandler.sendPacket(new EntitySpawnS2CPacket(label.getId(), label.getUuid(),
-                        label.getX(), label.getY(), label.getZ(), 0, 0, EntityType.TEXT_DISPLAY, 0, Vec3d.ZERO, 0));
-                    viewer.networkHandler.sendPacket(new EntityTrackerUpdateS2CPacket(label.getId(), label.getDataTracker().getChangedEntries()));
+                    viewer.connection.send(new ClientboundAddEntityPacket(label.getId(), label.getUUID(),
+                        label.getX(), label.getY(), label.getZ(), 0, 0, EntityTypes.TEXT_DISPLAY, 0, Vec3.ZERO, 0));
+                    viewer.connection.send(new ClientboundSetEntityDataPacket(label.getId(), label.getEntityData().getNonDefaultValues()));
                 }
-                viewers.put(viewer.getUuid(), viewer);
-                for (var point : points) world.spawnParticles(viewer, dust, true, false,
+                viewers.put(viewer.getUUID(), viewer);
+                for (var point : points) world.sendParticles(viewer, dust, true, false,
                     point.x(), point.y(), point.z(), 1, 0, 0, 0, 0);
             }
         }
 
-        boolean visible(ServerPlayerEntity viewer) {
-            return !viewer.isDisconnected() && viewer.getWorld() == world
+        boolean visible(ServerPlayer viewer) {
+            return !viewer.hasDisconnected() && viewer.level() == world
                 && (player == null || viewer.getName().getString().equalsIgnoreCase(player))
-                && viewer.squaredDistanceTo(spec.centerX(), ((double) spec.bounds().min_y() + spec.bounds().max_y()) / 2, spec.centerZ()) <= 128 * 128;
+                && viewer.distanceToSqr(spec.centerX(), ((double) spec.bounds().min_y() + spec.bounds().max_y()) / 2, spec.centerZ()) <= 128 * 128;
         }
 
-        void hide(ServerPlayerEntity viewer) {
-            if (!viewer.isDisconnected()) viewer.networkHandler.sendPacket(new EntitiesDestroyS2CPacket(label.getId()));
+        void hide(ServerPlayer viewer) {
+            if (!viewer.hasDisconnected()) viewer.connection.send(new ClientboundRemoveEntitiesPacket(label.getId()));
         }
 
         void clear() { viewers.values().forEach(this::hide); viewers.clear(); }

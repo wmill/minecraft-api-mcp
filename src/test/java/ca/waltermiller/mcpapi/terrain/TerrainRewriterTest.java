@@ -1,13 +1,14 @@
 package ca.waltermiller.mcpapi.terrain;
 
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
-import net.minecraft.nbt.NbtCompound;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.nbt.CompoundTag;
 
 import static org.assertj.core.api.Assertions.*;
+
 
 class TerrainRewriterTest {
     /** Records writes as "x,y,z=id" (air as "air", vegetation clears as "-x,y,z"). */
@@ -19,7 +20,7 @@ class TerrainRewriterTest {
         public void setTerrain(int x, int y, int z, String id) {
             writes.add(x + "," + y + "," + z + "=" + (id == null ? "air" : id));
         }
-        public NbtCompound capture(AreaBounds bounds) { return null; }
+        public CompoundTag capture(AreaBounds bounds) { return null; }
     }
 
     private static final GroundColumn GRASS = new GroundColumn(GroundColumn.Kind.GROUND, 65, 65, "grass", "dirt");

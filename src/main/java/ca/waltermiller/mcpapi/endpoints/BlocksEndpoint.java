@@ -3,13 +3,12 @@ package ca.waltermiller.mcpapi.endpoints;
 import ca.waltermiller.mcpapi.preview.TerrainMapRenderer;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import io.javalin.Javalin;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.registry.Registries;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.Identifier;
-import net.minecraft.state.property.Property;
-
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Base64;
@@ -164,10 +163,10 @@ class BlockData {
         Identifier blockId = Identifier.tryParse(block_name);
         if (blockId == null) return null;
 
-        Block block = Registries.BLOCK.get(blockId);
+        Block block = BuiltInRegistries.BLOCK.getValue(blockId);
         if (block == null) return null;
 
-        BlockState state = block.getDefaultState();
+        BlockState state = block.defaultBlockState();
 
         // Apply block states if provided
         if (block_states != null) {
@@ -179,7 +178,7 @@ class BlockData {
                 for (Property<?> property : state.getProperties()) {
                     if (property.getName().equals(propertyName)) {
                         try {
-                            var parsedValue = property.parse(value);
+                            var parsedValue = property.getValue(value);
                             if (parsedValue.isPresent()) {
                                 state = setBlockStateProperty(state, property, parsedValue.get());
                             }
@@ -198,12 +197,12 @@ class BlockData {
     // Helper method to create BlockData from BlockState
     public static BlockData fromBlockState(BlockState blockState) {
         BlockData data = new BlockData();
-        data.block_name = Registries.BLOCK.getId(blockState.getBlock()).toString();
+        data.block_name = BuiltInRegistries.BLOCK.getKey(blockState.getBlock()).toString();
         data.block_states = new HashMap<>();
 
         // Extract all block state properties
         for (Property<?> property : blockState.getProperties()) {
-            data.block_states.put(property.getName(), blockState.get(property).toString());
+            data.block_states.put(property.getName(), blockState.getValue(property).toString());
         }
 
         return data;
@@ -212,7 +211,7 @@ class BlockData {
     // Helper method to handle generic type casting for block state properties
     @SuppressWarnings("unchecked")
     private static <T extends Comparable<T>> BlockState setBlockStateProperty(BlockState state, Property<T> property, Comparable<?> value) {
-        return state.with(property, (T) value);
+        return state.setValue(property, (T) value);
     }
 }
 

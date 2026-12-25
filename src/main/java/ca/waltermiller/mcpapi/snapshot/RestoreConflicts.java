@@ -1,14 +1,13 @@
 package ca.waltermiller.mcpapi.snapshot;
 
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
-import net.minecraft.util.math.BlockPos;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import net.minecraft.core.BlockPos;
 
 /**
  * Which blocks of later builds a restore (undo, redo, or clearing a build for revise) would erase. Pure.
@@ -92,7 +91,7 @@ public final class RestoreConflicts {
             // Sorted so samples are stable from call to call.
             var positions = build.template().keySet().stream()
                 .filter(p -> inside(bounds, p))
-                .sorted(java.util.Comparator.comparingInt(BlockPos::getY).thenComparingInt(BlockPos::getX)
+                .sorted(java.util.Comparator.comparingInt((BlockPos p) -> p.getY()).thenComparingInt(BlockPos::getX)
                     .thenComparingInt(BlockPos::getZ))
                 .toList();
             for (BlockPos p : positions) {

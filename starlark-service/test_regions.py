@@ -41,6 +41,25 @@ def region_nbt(size=(4, 3, 4), blocks=None, palette=("minecraft:air", "minecraft
     return out.getvalue()
 
 
+def test_current_minecraft_palette_keys_are_normalized():
+    """The 26.x mod writes palette entries as id/properties; readers here expect Name/Properties."""
+    root = Compound({
+        "DataVersion": Int(5141), "size": List[Int]([Int(1), Int(1), Int(1)]),
+        "palette": List[Compound]([Compound({"id": String("minecraft:iron_chain"),
+                                             "properties": Compound({"axis": String("y")})})]),
+        "blocks": List[Compound]([Compound({"pos": List[Int]([Int(0), Int(0), Int(0)]), "state": Int(0)})]),
+    })
+    out = io.BytesIO()
+    with gzip.GzipFile(fileobj=out, mode="wb") as handle:
+        nbtlib.File(root).write(handle)
+    data = regions.normalize(out.getvalue())
+    entry = nbtlib.File.parse(io.BytesIO(gzip.decompress(data)))["palette"][0]
+    assert entry == {"Name": "minecraft:iron_chain", "Properties": {"axis": "y"}}
+    assert regions.normalize(data) == data
+    legacy = region_nbt()
+    assert regions.normalize(legacy) is legacy
+
+
 def upload(client: TestClient, data: bytes, headers=None):
     return client.post("/renders", content=data, headers=HEADERS if headers is None else headers)
 

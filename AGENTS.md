@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 - Run Python commands from the relevant Python project with `uv run` so the correct environment is used.
-- This repository combines a Minecraft 1.21.7 Fabric mod, a Javalin REST API on port 7070, PostgreSQL-backed build task persistence, a Python MCP server, a Starlark build service, and an optional schematic service.
+- This repository combines a Minecraft 26.4.1 Fabric mod, a Javalin REST API on port 7070, PostgreSQL-backed build task persistence, a Python MCP server, a Starlark build service, and an optional schematic service.
 - Python projects have independent `pyproject.toml`/`uv.lock` files. Run `uv sync` and `uv run ...` from the project being changed rather than from the repository root.
 - MCP and schematic services require Python 3.12+; the Starlark service requires Python 3.13+. Java targets version 21.
 
@@ -39,14 +39,14 @@
 - `./gradlew build`: Compile, run tests, Loom processing, and produce mod jars under `build/libs`.
 - `./gradlew compileJava`: Fast Java compile check.
 - `./gradlew test`: Run the JUnit 5 test suite. Use `./gradlew test --rerun-tasks` when validating from a clean test run.
-- `./gradlew remapJar`: Build the fat jar and remap it for distribution; this task already depends on `shadowJar`.
+- `./gradlew shadowJar`: Build the fat jar for distribution (Minecraft is unobfuscated since 26.1, so nothing is remapped).
 - `./gradlew runServer`: Start the dev Minecraft server with the mod loaded. `./gradlew runClient` starts a client.
 - `docker compose up -d postgres`: Start the local PostgreSQL dependency used by build-task persistence.
 - `docker compose up -d`: Start the composed services. The compose stack includes PostgreSQL, Minecraft, MCP, and Starlark; Caddy, the spy viewer, and schematic search are behind the `gateway`, `spy`, and `schematics` profiles.
-- After Java changes, use `./gradlew dockerCompose` to stage the current remapped jar, rebuild local images, and start services. If invoking Compose builds directly, run `./gradlew prepareDocker` first; the Minecraft image consumes `build/docker/mcpapi.jar`.
+- After Java changes, use `./gradlew dockerCompose` to stage the current fat jar, rebuild local images, and start services. If invoking Compose builds directly, run `./gradlew prepareDocker` first; the Minecraft image consumes `build/docker/mcpapi.jar`.
 - `docker compose --profile schematics up -d elasticsearch schematic-service`: Start schematic search and its Elasticsearch dependency.
 - `docker compose up -d starlark-service`: Start the Starlark build service.
-- Gradle Docker tasks: `./gradlew prepareDocker` stages the remapped jar; `dockerBuild`, `dockerRun`, `dockerLogs`, `dockerStop`, and `dockerCompose` support local containers. `dockerBake` builds the Bake targets and `dockerPush` publishes them; only publish when requested.
+- Gradle Docker tasks: `./gradlew prepareDocker` stages the fat jar; `dockerBuild`, `dockerRun`, `dockerLogs`, `dockerStop`, and `dockerCompose` support local containers. `dockerBake` builds the Bake targets and `dockerPush` publishes them; only publish when requested.
 - MCP server: from `mcp/`, run `uv sync`, then `uv run minecraft-mcp` for stdio. For the container's transport locally, use `uv run minecraft-mcp --transport streamable-http --stateless --host 127.0.0.1 --port 3737` (endpoint `/mcp`). SSE remains available with `--transport sse --port 3000`.
 - Spy viewer: from `mcp/`, run `uv run minecraft-spy` and open `http://127.0.0.1:7095`; set `SPY_DIR` for the MCP server and viewer to the same spool directory to enable recording.
 - Schematic service: from `schematic-service/`, run `uv sync`, then `uv run schematic-service` or `uv run uvicorn schematic_service.app:app --host 0.0.0.0 --port 7080`.
@@ -61,7 +61,7 @@
 - PostgreSQL backups: run `./scripts/pg_dump_snapshot.sh` from the root. `scripts/pg_restore_snapshot.sh` restores a dump; inspect its options before replacing database state. Dumps default to git-ignored `snapshots/postgres/`.
 
 ## Coding Style & Naming Conventions
-- Java 21; 4-space indentation; keep files ASCII unless the file already requires otherwise.
+- Java 25; 4-space indentation; keep files ASCII unless the file already requires otherwise.
 - Java packages stay under `ca.waltermiller.mcpapi...`; classes use PascalCase, methods/fields camelCase, constants UPPER_SNAKE.
 - Favor Fabric logging through `McpApiMod.LOGGER` or the logger passed into the local service.
 - All Minecraft world reads/writes that must run on the server thread should use `server.execute()` or the established local endpoint pattern.

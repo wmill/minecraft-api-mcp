@@ -9,7 +9,7 @@ import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javalin.Javalin;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -119,7 +119,7 @@ class BuildUndoEndpointTest {
         SnapshotStore store = start(true);
         UUID id = UUID.randomUUID();
         BuildService.NbtPlacement placement = placement(id);
-        store.save(id, new NbtCompound());
+        store.save(id, new CompoundTag());
         Build later = new Build("cottage", "", "minecraft:overworld");
         later.setId(UUID.randomUUID());
         when(buildService.getNbtPlacement(id)).thenReturn(Optional.of(placement));
@@ -160,7 +160,7 @@ class BuildUndoEndpointTest {
         SnapshotStore store = start(true);
         UUID id = UUID.randomUUID();
         BuildService.NbtPlacement placement = placement(id);
-        store.save(id, true, new NbtCompound());
+        store.save(id, true, new CompoundTag());
         Build later = new Build("later", "");
         when(buildService.getNbtPlacement(id, true)).thenReturn(Optional.of(placement));
         when(buildService.findLaterOverlappingBuilds(eq(placement.build()), any())).thenReturn(List.of(later));
@@ -182,7 +182,7 @@ class BuildUndoEndpointTest {
         child.setParentBuildId(UUID.randomUUID());
         BuildService.NbtPlacement placement = new BuildService.NbtPlacement(child, 10, 64, 20, 3, 4, 5, "NONE",
             new BoundingBox(0, 60, 15, 14, 70, 30), ca.waltermiller.mcpapi.buildtask.model.TaskType.NBT_STRUCTURE, "v2.nbt");
-        store.save(id, new NbtCompound());
+        store.save(id, new CompoundTag());
         when(buildService.getNbtPlacement(id)).thenReturn(Optional.of(placement));
         ArgumentCaptor<BoundingBox> box = ArgumentCaptor.forClass(BoundingBox.class);
         when(buildService.findLaterOverlappingBuilds(eq(child), box.capture())).thenReturn(List.of(new Build("later", "")));
@@ -203,8 +203,8 @@ class BuildUndoEndpointTest {
         UUID id = UUID.randomUUID();
         BuildService.NbtPlacement placement = placement(id);
         placement.build().setStatus(ca.waltermiller.mcpapi.buildtask.model.BuildStatus.COMPLETED);
-        store.save(id, new NbtCompound());
-        store.saveTemplate(id, new NbtCompound());
+        store.save(id, new CompoundTag());
+        store.saveTemplate(id, new CompoundTag());
         Build child = new Build("NBT: v2", "", "minecraft:overworld");
         child.setStatus(ca.waltermiller.mcpapi.buildtask.model.BuildStatus.REVERTED);
         var provenance = ca.waltermiller.mcpapi.buildtask.model.BuildSource.fromJson(json.readTree(

@@ -5,26 +5,29 @@ This guide explains how to build and deploy your Minecraft Fabric mod using Dock
 ## Prerequisites
 
 1. Docker installed on your system
-2. Java 21 for building the mod
+2. Java 25 for building the mod
 3. Fabric server launcher jar file
 
 ## Setup Steps
 
 ### 1. Download Fabric Server Launcher and API
 
-Download both the Fabric server launcher and Fabric API for Minecraft 1.21.7:
+Download both the Fabric server launcher and Fabric API for Minecraft 26.4.1:
 ```bash
 # Use the provided download script (downloads both files)
 ./download-fabric-server.sh
 
 # Or download manually:
 # Fabric Server Launcher
-wget https://meta.fabricmc.net/v2/versions/loader/1.21.7/0.16.14/1.0.3/server/jar -O fabric-server-launch.jar
+wget https://meta.fabricmc.net/v2/versions/loader/26.4.1/0.20.1/1.1.1/server/jar -O fabric-server-launch.jar
 
 # Fabric API (create mods directory first)
 mkdir -p mods
-wget "https://cdn.modrinth.com/data/P7dR8mSH/versions/VjIVvVhW/fabric-api-0.128.1%2B1.21.7.jar" -O mods/fabric-api-0.128.1+1.21.7.jar
+wget "https://github.com/FabricMC/fabric/releases/download/0.170.1%2B26.4.1/fabric-api-0.170.1%2B26.4.1.jar" -O "mods/fabric-api-0.170.1+26.4.1.jar"
 ```
+
+**Upgrading from the 1.21.7 image:** back up the `minecraft_data` volume and the database first. The first
+start on 26.4.1 converts the world, and an older server cannot open it again. Clients need 26.4.1 too.
 
 ### 2. Accept Minecraft EULA
 

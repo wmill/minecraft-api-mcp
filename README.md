@@ -27,7 +27,7 @@ Profiles: `schematics` (Elasticsearch and the schematic service), `gateway` (Cad
 
 For local development, run Fabric directly with Gradle and let your MCP client
 launch the Python MCP server over stdio. The `minecraft` and
-`mcp` Compose services do not need to be running. You'll need Java 21, uv,
+`mcp` Compose services do not need to be running. You'll need Java 25, uv,
 Python 3.12+, and Docker for PostgreSQL.
 
 From the repository root, start the database and Fabric server:
@@ -145,11 +145,11 @@ After that the gradle runServer command worked for me. Kudos to the fabric devs.
 
 Initialize the Starlark submodules with `git submodule update --init --recursive`
 before building the stack. Use `./gradlew dockerCompose` to rebuild and start the local stack. It runs
-`shadowJar -> remapJar -> prepareDocker` before `docker compose up -d --build`.
+`shadowJar -> prepareDocker` before `docker compose up -d --build`.
 `./gradlew dockerBuild` builds just the local Minecraft image. Local builds use
 the host architecture; deployment builds use Bake and default to `linux/amd64`.
 The Dockerfile copies only `build/docker/mcpapi.jar`, staged from the current
-remapped fat jar, so old jars in `build/libs` cannot enter the image.
+fat jar, so old jars in `build/libs` cannot enter the image.
 On startup, the entrypoint removes legacy `mcpapi-*-fat-remapped.jar` files from
 the persistent mods directory before installing the stable `mcpapi.jar`.
 The Minecraft image also requires the Fabric launcher/API jars in `mods/`,

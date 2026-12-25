@@ -1,57 +1,55 @@
 package ca.waltermiller.mcpapi.snapshot;
 
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.FluidBlock;
-import net.minecraft.block.PlantBlock;
-import net.minecraft.block.SugarCaneBlock;
-import net.minecraft.block.VineBlock;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtHelper;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.tag.BlockTags;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.structure.StructurePlacementData;
-import net.minecraft.structure.StructureTemplate;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3i;
-import net.minecraft.util.math.random.Random;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.SugarCaneBlock;
+import net.minecraft.world.level.block.VegetationBlock;
+import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 
 /** World-facing snapshot helpers. Every method must run on the server thread. */
 public final class RegionSnapshot {
     /** Restores block updates to listeners without dropping items from replaced blocks. */
-    private static final int RESTORE_FLAGS = Block.NOTIFY_LISTENERS | Block.SKIP_DROPS;
+    private static final int RESTORE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_SUPPRESS_DROPS;
 
     private RegionSnapshot() {}
 
     /** Blocks, air, and block entities in the inclusive bounds; entities are not captured. */
-    public static NbtCompound capture(ServerWorld world, AreaBounds bounds) {
-        StructureTemplate template = new StructureTemplate();
-        template.saveFromWorld(world, min(bounds), size(bounds), false, List.of());
-        return template.writeNbt(new NbtCompound());
+    public static CompoundTag capture(ServerLevel world, AreaBounds bounds) {
+        return StructureTemplate.createFromWorld(world, min(bounds), size(bounds), "", false, List.of())
+            .save(new CompoundTag());
     }
 
     /** Places a snapshot back at its minimum corner without rotation. */
-    public static boolean restore(ServerWorld world, StructureTemplate snapshot, AreaBounds bounds) {
+    public static boolean restore(ServerLevel world, StructureTemplate snapshot, AreaBounds bounds) {
         BlockPos origin = min(bounds);
-        return snapshot.place(world, origin, origin, new StructurePlacementData(), Random.create(), RESTORE_FLAGS);
+        return snapshot.placeInWorld(world, origin, origin, new StructurePlaceSettings(), RandomSource.create(), RESTORE_FLAGS);
     }
 
     /** Chunk coordinates in the bounds that are not loaded; never loads or generates chunks. */
-    public static List<Map<String, Integer>> missingChunks(ServerWorld world, AreaBounds bounds) {
+    public static List<Map<String, Integer>> missingChunks(ServerLevel world, AreaBounds bounds) {
         List<Map<String, Integer>> missing = new ArrayList<>();
         for (int cx = bounds.min_x() >> 4; cx <= bounds.max_x() >> 4; cx++) {
             for (int cz = bounds.min_z() >> 4; cz <= bounds.max_z() >> 4; cz++) {
-                if (world.getChunkManager().getWorldChunk(cx, cz) == null) missing.add(Map.of("x", cx, "z", cz));
+                if (world.getChunkSource().getChunkNow(cx, cz) == null) missing.add(Map.of("x", cx, "z", cz));
             }
         }
         return missing;
@@ -59,108 +57,108 @@ public final class RegionSnapshot {
 
     /**
      * Compares the template's first palette, as placed at {@code pos}, with the world. Mirrors
-     * StructureTemplate.place's position transform; processors and random palettes are ignored.
+     * StructureTemplate.placeInWorld's position transform; processors and random palettes are ignored.
      */
-    public static OverwriteTally.Report scan(ServerWorld world, NbtCompound templateNbt, BlockPos pos,
-                                             StructurePlacementData placement) {
+    public static OverwriteTally.Report scan(ServerLevel world, CompoundTag templateNbt, BlockPos pos,
+                                             StructurePlaceSettings placement) {
         return scan(world, templateNbt, pos, placement, Map.of());
     }
 
     /**
-     * As {@link #scan(ServerWorld, NbtCompound, BlockPos, StructurePlacementData)}, but positions in
+     * As {@link #scan(ServerLevel, CompoundTag, BlockPos, StructurePlaceSettings)}, but positions in
      * {@code overlay} read from it instead of the world: a revision previews against the terrain its
      * predecessor's undo snapshot would restore.
      */
-    public static OverwriteTally.Report scan(ServerWorld world, NbtCompound templateNbt, BlockPos pos,
-                                             StructurePlacementData placement, Map<BlockPos, BlockState> overlay) {
+    public static OverwriteTally.Report scan(ServerLevel world, CompoundTag templateNbt, BlockPos pos,
+                                             StructurePlaceSettings placement, Map<BlockPos, BlockState> overlay) {
         OverwriteTally tally = new OverwriteTally();
         forEachBlock(templateNbt, pos, placement, (target, incoming) -> {
             BlockState existing = overlay.getOrDefault(target, null);
             if (existing == null) existing = world.getBlockState(target);
-            tally.record(Registries.BLOCK.getId(existing.getBlock()).toString(), categorize(world, target, existing),
+            tally.record(BuiltInRegistries.BLOCK.getKey(existing.getBlock()).toString(), categorize(world, target, existing),
                 incoming, OverwriteTally.isAirId(incoming));
         });
         return tally.report();
     }
 
     /** How much of a placed template is still in the world; block ids only. */
-    public static TemplateDrift.Report verify(ServerWorld world, NbtCompound templateNbt, BlockPos pos,
-                                              StructurePlacementData placement) {
+    public static TemplateDrift.Report verify(ServerLevel world, CompoundTag templateNbt, BlockPos pos,
+                                              StructurePlaceSettings placement) {
         TemplateDrift drift = new TemplateDrift();
         forEachBlock(templateNbt, pos, placement, (target, expected) -> drift.record(target.getX(), target.getY(),
-            target.getZ(), expected, Registries.BLOCK.getId(world.getBlockState(target).getBlock()).toString()));
+            target.getZ(), expected, BuiltInRegistries.BLOCK.getKey(world.getBlockState(target).getBlock()).toString()));
         return drift.report();
     }
 
     /** A placed template's non-air block ids by world position (structure voids skipped). */
-    public static Map<BlockPos, String> templateBlocks(NbtCompound templateNbt, BlockPos pos, StructurePlacementData placement) {
+    public static Map<BlockPos, String> templateBlocks(CompoundTag templateNbt, BlockPos pos, StructurePlaceSettings placement) {
         Map<BlockPos, String> blocks = new HashMap<>();
         forEachBlock(templateNbt, pos, placement, (target, block) -> {
-            if (!OverwriteTally.isAirId(block)) blocks.put(target.toImmutable(), block);
+            if (!OverwriteTally.isAirId(block)) blocks.put(target.immutable(), block);
         });
         return blocks;
     }
 
     /** The block id at a position, as compared by verify and restore conflict checks. */
-    public static String blockId(ServerWorld world, BlockPos pos) {
-        return Registries.BLOCK.getId(world.getBlockState(pos).getBlock()).toString();
+    public static String blockId(ServerLevel world, BlockPos pos) {
+        return BuiltInRegistries.BLOCK.getKey(world.getBlockState(pos).getBlock()).toString();
     }
 
     /** A captured snapshot's block states by world position, given the bounds it was captured from. */
-    public static Map<BlockPos, BlockState> states(NbtCompound snapshot, AreaBounds bounds) {
-        NbtList palette = firstPalette(snapshot);
+    public static Map<BlockPos, BlockState> states(CompoundTag snapshot, AreaBounds bounds) {
+        ListTag palette = firstPalette(snapshot);
         List<BlockState> states = new ArrayList<>(palette.size());
         for (int i = 0; i < palette.size(); i++) {
-            states.add(NbtHelper.toBlockState(Registries.BLOCK, palette.getCompoundOrEmpty(i)));
+            states.add(NbtUtils.readBlockState(BuiltInRegistries.BLOCK, palette.getCompoundOrEmpty(i)));
         }
         BlockPos origin = min(bounds);
         Map<BlockPos, BlockState> byPos = new HashMap<>();
-        snapshot.getListOrEmpty("blocks").streamCompounds().forEach(entry -> {
-            int index = entry.getInt("state", 0);
+        snapshot.getListOrEmpty("blocks").compoundStream().forEach(entry -> {
+            int index = entry.getIntOr("state", 0);
             if (index < 0 || index >= states.size()) return;
-            NbtList local = entry.getListOrEmpty("pos");
-            byPos.put(origin.add(local.getInt(0, 0), local.getInt(1, 0), local.getInt(2, 0)), states.get(index));
+            ListTag local = entry.getListOrEmpty("pos");
+            byPos.put(origin.offset(local.getIntOr(0, 0), local.getIntOr(1, 0), local.getIntOr(2, 0)), states.get(index));
         });
         return byPos;
     }
 
-    private static NbtList firstPalette(NbtCompound templateNbt) {
+    private static ListTag firstPalette(CompoundTag templateNbt) {
         return templateNbt.getList("palettes")
             .map(palettes -> palettes.getListOrEmpty(0))
             .orElseGet(() -> templateNbt.getListOrEmpty("palette"));
     }
 
     /** Each template block's world position and block id, skipping structure voids. */
-    private static void forEachBlock(NbtCompound templateNbt, BlockPos pos, StructurePlacementData placement,
+    private static void forEachBlock(CompoundTag templateNbt, BlockPos pos, StructurePlaceSettings placement,
                                      BiConsumer<BlockPos, String> visit) {
-        NbtList palette = firstPalette(templateNbt);
+        ListTag palette = firstPalette(templateNbt);
         List<String> names = new ArrayList<>(palette.size());
-        for (int i = 0; i < palette.size(); i++) names.add(palette.getCompoundOrEmpty(i).getString("Name", "minecraft:air"));
-        templateNbt.getListOrEmpty("blocks").streamCompounds().forEach(entry -> {
-            int index = entry.getInt("state", 0);
+        for (int i = 0; i < palette.size(); i++) names.add(palette.getCompoundOrEmpty(i).getStringOr("id", "minecraft:air"));
+        templateNbt.getListOrEmpty("blocks").compoundStream().forEach(entry -> {
+            int index = entry.getIntOr("state", 0);
             String block = index >= 0 && index < names.size() ? names.get(index) : "minecraft:air";
             if ("minecraft:structure_void".equals(block)) return;
-            NbtList local = entry.getListOrEmpty("pos");
-            BlockPos target = StructureTemplate.transform(placement,
-                new BlockPos(local.getInt(0, 0), local.getInt(1, 0), local.getInt(2, 0))).add(pos);
+            ListTag local = entry.getListOrEmpty("pos");
+            BlockPos target = StructureTemplate.calculateRelativePosition(placement,
+                new BlockPos(local.getIntOr(0, 0), local.getIntOr(1, 0), local.getIntOr(2, 0))).offset(pos);
             visit.accept(target, block);
         });
     }
 
-    static OverwriteTally.Category categorize(ServerWorld world, BlockPos pos, BlockState state) {
+    static OverwriteTally.Category categorize(ServerLevel world, BlockPos pos, BlockState state) {
         if (state.isAir()) return OverwriteTally.Category.AIR;
         if (state.hasBlockEntity()) return OverwriteTally.Category.BLOCK_ENTITIES;
-        if (state.isIn(BlockTags.LOGS) || state.isIn(BlockTags.LEAVES)) return OverwriteTally.Category.LOGS_LEAVES;
-        if (state.getBlock() instanceof FluidBlock) return OverwriteTally.Category.FLUIDS;
+        if (state.is(BlockTags.LOGS) || state.is(BlockTags.LEAVES)) return OverwriteTally.Category.LOGS_LEAVES;
+        if (state.getBlock() instanceof LiquidBlock) return OverwriteTally.Category.FLUIDS;
         Block block = state.getBlock();
         if (state.getCollisionShape(world, pos).isEmpty()
-                && (block instanceof PlantBlock || block instanceof SugarCaneBlock || block instanceof VineBlock
-                    || state.isReplaceable())) {
+                && (block instanceof VegetationBlock || block instanceof SugarCaneBlock || block instanceof VineBlock
+                    || state.canBeReplaced())) {
             return OverwriteTally.Category.VEGETATION;
         }
-        if (state.isIn(BlockTags.DIRT) || state.isIn(BlockTags.SAND) || state.isIn(BlockTags.BASE_STONE_OVERWORLD)
-                || state.isIn(BlockTags.BASE_STONE_NETHER) || state.isIn(BlockTags.TERRACOTTA)
-                || state.isIn(BlockTags.SNOW) || state.isOf(Blocks.GRAVEL) || state.isOf(Blocks.CLAY)) {
+        if (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.BASE_STONE_OVERWORLD)
+                || state.is(BlockTags.BASE_STONE_NETHER) || state.is(BlockTags.TERRACOTTA)
+                || state.is(BlockTags.SNOW) || state.is(Blocks.GRAVEL) || state.is(Blocks.CLAY)) {
             return OverwriteTally.Category.TERRAIN;
         }
         return OverwriteTally.Category.OTHER;

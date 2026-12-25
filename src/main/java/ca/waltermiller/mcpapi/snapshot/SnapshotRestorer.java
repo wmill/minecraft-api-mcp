@@ -1,15 +1,14 @@
 package ca.waltermiller.mcpapi.snapshot;
 
-import net.minecraft.nbt.NbtCompound;
-
 import java.util.UUID;
+import net.minecraft.nbt.CompoundTag;
 
 /** Reversible region restore. Call on the server thread inside the area lock. */
 public final class SnapshotRestorer {
     @FunctionalInterface
-    public interface Capture { NbtCompound run() throws Exception; }
+    public interface Capture { CompoundTag run() throws Exception; }
     @FunctionalInterface
-    public interface Restore { boolean run(NbtCompound snapshot) throws Exception; }
+    public interface Restore { boolean run(CompoundTag snapshot) throws Exception; }
     @FunctionalInterface
     public interface Commit { void run() throws Exception; }
 
@@ -23,7 +22,7 @@ public final class SnapshotRestorer {
         if (store.pending(id)) {
             throw new IllegalStateException("An earlier restore is unresolved; inspect the world and saved snapshots before recovery");
         }
-        NbtCompound target = store.load(id, redo).orElseThrow(() -> new IllegalArgumentException(
+        CompoundTag target = store.load(id, redo).orElseThrow(() -> new IllegalArgumentException(
             "No " + (redo ? "redo" : "undo") + " snapshot exists for this build"));
         // Preserve the target and persist the reverse operation before changing any blocks.
         store.save(id, !redo, capture.run());

@@ -1,14 +1,14 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import net.minecraft.world.item.DyeColor;
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.block.Blocks;
-import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Blocks;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -33,7 +33,7 @@ public final class StructureReveal {
     }
 
     /** Call on the server thread, after a successful NBT placement. */
-    public static void start(ServerWorld world, AreaBounds bounds) {
+    public static void start(ServerLevel world, AreaBounds bounds) {
         // Finish earlier overlays before overlapping placements can mask each other.
         ACTIVE.removeIf(reveal -> {
             if (reveal.world == world) {
@@ -47,20 +47,20 @@ public final class StructureReveal {
         long depth = (long) bounds.max_z() - bounds.min_z() + 1;
         if (width > MAX_VOLUME || height > MAX_VOLUME || depth > MAX_VOLUME
             || width * height > MAX_VOLUME || width * height * depth > MAX_VOLUME) return;
-        List<ServerPlayerEntity> viewers = world.getPlayers(player ->
-            player.squaredDistanceTo(bounds.min_x() + width / 2.0, bounds.min_y() + height / 2.0,
+        List<ServerPlayer> viewers = world.getPlayers(player ->
+            player.distanceToSqr(bounds.min_x() + width / 2.0, bounds.min_y() + height / 2.0,
                 bounds.min_z() + depth / 2.0) <= 96 * 96);
         if (viewers.isEmpty()) return;
         List<BlockPos> blocks = new ArrayList<>();
-        for (BlockPos pos : BlockPos.iterate(bounds.min_x(), bounds.min_y(), bounds.min_z(),
+        for (BlockPos pos : BlockPos.betweenClosed(bounds.min_x(), bounds.min_y(), bounds.min_z(),
             bounds.max_x(), bounds.max_y(), bounds.max_z())) {
-            if (!world.isChunkLoaded(pos)) return;
+            if (!world.hasChunkAt(pos)) return;
             if (!world.getBlockState(pos).isAir()) {
-                blocks.add(pos.toImmutable());
+                blocks.add(pos.immutable());
                 if (blocks.size() > MAX_BLOCKS) return;
             }
         }
-        blocks.sort(Comparator.comparingInt(BlockPos::getY)
+        blocks.sort(Comparator.comparingInt((BlockPos p) -> p.getY())
             .thenComparingInt(BlockPos::getX).thenComparingInt(BlockPos::getZ));
         if (!blocks.isEmpty()) ACTIVE.add(new Reveal(world, List.copyOf(viewers), blocks));
     }
@@ -70,13 +70,13 @@ public final class StructureReveal {
     }
 
     private static final class Reveal {
-        final ServerWorld world;
-        final List<ServerPlayerEntity> viewers;
+        final ServerLevel world;
+        final List<ServerPlayer> viewers;
         final List<BlockPos> blocks;
         int elapsed = -2; // Let placement/chunk packets settle before sending the overlay.
         int revealed;
 
-        Reveal(ServerWorld world, List<ServerPlayerEntity> viewers, List<BlockPos> blocks) {
+        Reveal(ServerLevel world, List<ServerPlayer> viewers, List<BlockPos> blocks) {
             this.world = world;
             this.viewers = viewers;
             this.blocks = blocks;
@@ -86,9 +86,9 @@ public final class StructureReveal {
             if (++elapsed < 0) return false;
             if (elapsed == 0) {
                 for (BlockPos pos : blocks) {
-                    var packet = new BlockUpdateS2CPacket(pos, Blocks.LIGHT_BLUE_STAINED_GLASS.getDefaultState());
+                    var packet = new ClientboundBlockUpdatePacket(pos, Blocks.STAINED_GLASS.pick(DyeColor.LIGHT_BLUE).defaultBlockState());
                     for (var viewer : viewers) {
-                        if (viewer.getWorld() == world && !viewer.isDisconnected()) viewer.networkHandler.sendPacket(packet);
+                        if (viewer.level() == world && !viewer.hasDisconnected()) viewer.connection.send(packet);
                     }
                 }
             }
@@ -104,14 +104,14 @@ public final class StructureReveal {
             while (revealed < count) {
                 BlockPos pos = blocks.get(revealed++);
                 // Never reload a chunk for a cosmetic effect. Unloaded chunks are resent on return.
-                if (!world.isChunkLoaded(pos)) continue;
-                var packet = new BlockUpdateS2CPacket(pos, world.getBlockState(pos));
+                if (!world.hasChunkAt(pos)) continue;
+                var packet = new ClientboundBlockUpdatePacket(pos, world.getBlockState(pos));
                 var entity = world.getBlockEntity(pos);
-                var entityPacket = entity == null ? null : entity.toUpdatePacket();
+                var entityPacket = entity == null ? null : entity.getUpdatePacket();
                 for (var viewer : viewers) {
-                    if (viewer.getWorld() != world || viewer.isDisconnected()) continue;
-                    viewer.networkHandler.sendPacket(packet);
-                    if (entityPacket != null) viewer.networkHandler.sendPacket(entityPacket);
+                    if (viewer.level() != world || viewer.hasDisconnected()) continue;
+                    viewer.connection.send(packet);
+                    if (entityPacket != null) viewer.connection.send(entityPacket);
                 }
             }
         }

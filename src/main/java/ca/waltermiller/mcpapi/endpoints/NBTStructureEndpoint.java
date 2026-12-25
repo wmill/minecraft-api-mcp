@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.snapshot.StructureNbt;
 import ca.waltermiller.mcpapi.operation.OperationHttp;
 import ca.waltermiller.mcpapi.operation.OperationRegistry;
 
@@ -20,21 +21,20 @@ import ca.waltermiller.mcpapi.survey.SurveyOccupancy;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.UploadedFile;
-import net.minecraft.block.Block;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtSizeTracker;
-import net.minecraft.registry.RegistryKey;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.structure.StructurePlacementData;
-import net.minecraft.structure.StructureTemplate;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3i;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.World;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -50,8 +50,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
-import net.minecraft.structure.StructureTemplateManager;
-import org.jetbrains.annotations.NotNull;
 
 public class NBTStructureEndpoint extends APIEndpoint {
     private final AreaLockService locks;
@@ -87,7 +85,7 @@ public class NBTStructureEndpoint extends APIEndpoint {
         app.post("/api/world/structure/place", this::placeStructure);
     }
 
-    public boolean isGzipped(byte @NotNull [] data) {
+    public boolean isGzipped(byte[] data) {
         // Check for GZIP magic number (0x1F 0x8B)
         boolean isGzipped = data.length >= 2 && (data[0] == (byte) 0x1F) && (data[1] == (byte) 0x8B);
         LOGGER.info("InputStream isGzipped: {}", isGzipped);
@@ -150,9 +148,9 @@ public class NBTStructureEndpoint extends APIEndpoint {
             }
 
             // Parse rotation
-            BlockRotation rotation;
+            Rotation rotation;
             try {
-                rotation = BlockRotation.valueOf(rotationStr.toUpperCase());
+                rotation = Rotation.valueOf(rotationStr.toUpperCase());
             } catch (IllegalArgumentException e) {
                 ctx.status(400).json(Map.of("error", "Invalid rotation: " + rotationStr +
                     ". Valid values: NONE, CLOCKWISE_90, CLOCKWISE_180, COUNTERCLOCKWISE_90"));
@@ -163,8 +161,8 @@ public class NBTStructureEndpoint extends APIEndpoint {
             boolean includeEntities = Boolean.parseBoolean(includeEntitiesStr);
 
             // Validate world
-            RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(worldName);
-            ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+            ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(worldName);
+            ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
             if (world == null) {
                 ctx.status(400).json(Map.of("error", "Unknown world: " + worldName));
                 return;
@@ -185,11 +183,10 @@ public class NBTStructureEndpoint extends APIEndpoint {
                 ctx.status(500).json(Map.of("error", "Failed to read NBT file: " + e.getMessage()));
                 return;
             }
-            NbtCompound nbtCompound = readNbt(nbtData);
+            CompoundTag nbtCompound = readNbt(nbtData);
 
             // Create structure template from NBT data
-            StructureTemplateManager structureManager = server.getStructureTemplateManager();
-            StructureTemplate template = structureManager.createTemplate(nbtCompound);
+            StructureTemplate template = StructureNbt.load(nbtCompound);
 
             // Staged builds also send each install stage, in order. nbt_file stays the finished
             // structure (bounds, dry run); the stages are what actually gets placed.
@@ -197,7 +194,7 @@ public class NBTStructureEndpoint extends APIEndpoint {
             List<StructureTemplate> stageTemplates = new ArrayList<>();
             List<int[]> stageSizes = new ArrayList<>();
             for (UploadedFile stageFile : ctx.uploadedFiles("stage_nbt_file")) {
-                StructureTemplate stage = structureManager.createTemplate(readNbt(stageFile.content().readAllBytes()));
+                StructureTemplate stage = StructureNbt.load(readNbt(stageFile.content().readAllBytes()));
                 stageTemplates.add(stage);
                 stageSizes.add(new int[]{stage.getSize().getX(), stage.getSize().getY(), stage.getSize().getZ()});
             }
@@ -212,16 +209,16 @@ public class NBTStructureEndpoint extends APIEndpoint {
             int stageCount = stageTemplates.size();
 
             // Create placement data with settings
-            StructurePlacementData placementData = new StructurePlacementData()
+            StructurePlaceSettings placementData = new StructurePlaceSettings()
                 .setRotation(rotation)
                 .setIgnoreEntities(!includeEntities)
-                .setRandom(Random.create());
+                .setRandom(RandomSource.create());
 
             // Place the structure at the specified position
             BlockPos pos = new BlockPos(x, y, z);
 
             String lockId = ctx.header(AreaLockService.HEADER);
-            String worldId = worldKey.getValue().toString();
+            String worldId = worldKey.identifier().toString();
             Vec3i dimensions = template.getSize();
             AreaBounds bounds;
             try {
@@ -238,9 +235,9 @@ public class NBTStructureEndpoint extends APIEndpoint {
             }
 
             // Captured inside the lock's critical section, immediately before the write it can undo.
-            AtomicReference<NbtCompound> snapshot = new AtomicReference<>();
+            AtomicReference<CompoundTag> snapshot = new AtomicReference<>();
             // A revision's cuboid after the replaced build is cleared back to terrain.
-            AtomicReference<NbtCompound> base = new AtomicReference<>();
+            AtomicReference<CompoundTag> base = new AtomicReference<>();
             AtomicReference<AreaBounds> written = new AtomicReference<>(bounds);
             // Execute on server thread
             OperationHttp.dispatch(server::execute, () -> {
@@ -257,18 +254,17 @@ public class NBTStructureEndpoint extends APIEndpoint {
                     boolean success = locks.execute(worldId, writeBounds, lockId, () -> {
                         if (snapshots != null && snapshots.fits(writeBounds)) snapshot.set(RegionSnapshot.capture(world, writeBounds));
                         if (revision != null) {
-                            StructureTemplateManager manager = server.getStructureTemplateManager();
-                            if (!RegionSnapshot.restore(world, manager.createTemplate(revision.base()), revision.baseBounds())) {
+                            if (!RegionSnapshot.restore(world, StructureNbt.load(revision.base()), revision.baseBounds())) {
                                 throw new IllegalStateException("Clearing build " + replacesId + " back to terrain failed; "
                                     + "inspect the world before retrying");
                             }
                             base.set(RegionSnapshot.capture(world, writeBounds));
-                            boolean placed = first.place(world, pos, pos, placementData, Random.create(), 2);
+                            boolean placed = first.placeInWorld(world, pos, pos, placementData, RandomSource.create(), 2);
                             // Never leave the area cleared: put the replaced build back.
-                            if (!placed) RegionSnapshot.restore(world, manager.createTemplate(snapshot.get()), writeBounds);
+                            if (!placed) RegionSnapshot.restore(world, StructureNbt.load(snapshot.get()), writeBounds);
                             return placed;
                         }
-                        return first.place(world, pos, pos, placementData, Random.create(), 2);
+                        return first.placeInWorld(world, pos, pos, placementData, RandomSource.create(), 2);
                     }, Boolean.TRUE::equals);
 
                     if (success) {
@@ -330,11 +326,11 @@ public class NBTStructureEndpoint extends APIEndpoint {
                         } else {
                             // NOTIFY_ALL sends normal updates from each write. Skip the template's
                             // additional shape update pass, which can pulse newly placed observers.
-                            StructurePlacementData stagePlacementData = placementData.copy().setUpdateNeighbors(true);
+                            StructurePlaceSettings stagePlacementData = placementData.copy().setKnownShape(true);
                             List<StagedPlacement.Stage> rest = new ArrayList<>();
                             for (StructureTemplate stage : stageTemplates.subList(1, stageCount)) {
                                 rest.add(() -> locks.execute(worldId, bounds, lockId,
-                                    () -> stage.place(world, pos, pos, stagePlacementData, Random.create(), Block.NOTIFY_ALL),
+                                    () -> stage.placeInWorld(world, pos, pos, stagePlacementData, RandomSource.create(), Block.UPDATE_ALL),
                                     Boolean.TRUE::equals));
                             }
                             StagedPlacement.instance().start(rest, stageDelay, 1).whenComplete((placed, failure) -> {
@@ -398,15 +394,15 @@ public class NBTStructureEndpoint extends APIEndpoint {
         }
     }
 
-    private NbtCompound readNbt(byte[] data) throws IOException {
+    private CompoundTag readNbt(byte[] data) throws IOException {
         ByteArrayInputStream inputStream = new ByteArrayInputStream(data);
-        if (isGzipped(data)) {
-            return NbtIo.readCompressed(inputStream, NbtSizeTracker.ofUnlimitedBytes());
-        }
-        return NbtIo.readCompound(new DataInputStream(inputStream), NbtSizeTracker.ofUnlimitedBytes());
+        CompoundTag nbt = isGzipped(data)
+            ? NbtIo.readCompressed(inputStream, NbtAccounter.unlimitedHeap())
+            : NbtIo.read(new DataInputStream(inputStream), NbtAccounter.unlimitedHeap());
+        return StructureNbt.upgrade(server.getFixerUpper(), nbt);
     }
 
-    private void emitEffects(ServerWorld world, AreaBounds bounds) {
+    private void emitEffects(ServerLevel world, AreaBounds bounds) {
         try {
             StructurePlacementEffect.emit(world, bounds);
             StructureReveal.start(world, bounds);
@@ -416,7 +412,7 @@ public class NBTStructureEndpoint extends APIEndpoint {
     }
 
     /** Adds undo availability; the snapshot file must exist before the response claims undo. */
-    private void persistSnapshot(Map<String, Object> response, NbtCompound snapshot, AreaBounds bounds) {
+    private void persistSnapshot(Map<String, Object> response, CompoundTag snapshot, AreaBounds bounds) {
         String reason = null;
         Object buildId = response.get("build_id");
         if (snapshots == null) {
@@ -438,7 +434,7 @@ public class NBTStructureEndpoint extends APIEndpoint {
     }
 
     /** Saves the placed template (for verify_build) and a revision's base terrain beside the undo snapshot. */
-    private void persistExtras(Map<String, Object> response, NbtCompound template, NbtCompound revisionBase) {
+    private void persistExtras(Map<String, Object> response, CompoundTag template, CompoundTag revisionBase) {
         Object buildId = response.get("build_id");
         if (snapshots == null || buildId == null) return;
         UUID id = UUID.fromString(buildId.toString());
@@ -461,10 +457,10 @@ public class NBTStructureEndpoint extends APIEndpoint {
      * The build a revision replaces: its recorded cuboid, the terrain to restore there before placing
      * the new structure, and later builds that clearing it would erase (checked block by block).
      */
-    private record Revision(UUID parentId, Build parent, AreaBounds baseBounds, AreaBounds union, NbtCompound base,
+    private record Revision(UUID parentId, Build parent, AreaBounds baseBounds, AreaBounds union, CompoundTag base,
                             RestoreConflicts.Report conflicts) {}
 
-    private Revision prepareRevision(UUID parentId, RegistryKey<World> worldKey, AreaBounds newBounds) throws Exception {
+    private Revision prepareRevision(UUID parentId, ResourceKey<Level> worldKey, AreaBounds newBounds) throws Exception {
         BuildService.NbtPlacement placement = buildService.getRevisablePlacement(parentId)
             .orElseThrow(() -> new IllegalArgumentException("Build not found: " + parentId));
         Build parent = placement.build();
@@ -478,7 +474,7 @@ public class NBTStructureEndpoint extends APIEndpoint {
         AreaBounds baseBounds = PlacementBounds.recorded(placement);
         // A root placement's undo snapshot is the terrain; a revision's undo snapshot holds the build it
         // replaced, so its own base is used instead.
-        NbtCompound base = (parent.getParentBuildId() == null ? snapshots.load(parentId) : snapshots.loadBase(parentId))
+        CompoundTag base = (parent.getParentBuildId() == null ? snapshots.load(parentId) : snapshots.loadBase(parentId))
             .orElseThrow(() -> new IllegalArgumentException("Build " + parentId + " has no saved "
                 + (parent.getParentBuildId() == null ? "undo snapshot" : "revision base")
                 + ", so it cannot be revised in place; undo_build it (or clear the area) and place the new structure instead"));
@@ -487,7 +483,7 @@ public class NBTStructureEndpoint extends APIEndpoint {
             throw new IllegalArgumentException("Revision area " + SnapshotStore.volume(union) + " blocks exceeds the undo snapshot limit of "
                 + snapshots.maxVolume() + "; a revision must be undoable");
         }
-        RestoreConflicts.Report conflicts = RestoreConflictCheck.check(buildService, snapshots, server.getWorld(worldKey),
+        RestoreConflicts.Report conflicts = RestoreConflictCheck.check(buildService, snapshots, server.getLevel(worldKey),
             parent, baseBounds, base);
         return new Revision(parentId, parent, baseBounds, union, base, conflicts);
     }
@@ -531,10 +527,10 @@ public class NBTStructureEndpoint extends APIEndpoint {
     }
 
     /** Reports what a placement would overwrite without writing blocks, renewing locks, or loading chunks. */
-    private void dryRun(Context ctx, ServerWorld world, RegistryKey<World> worldKey, String worldName, NbtCompound nbt,
-                        BlockPos pos, StructurePlacementData placementData, AreaBounds structureBounds, Vec3i size,
-                        BlockRotation rotation, String lockId, UUID replacesId, boolean force) throws Exception {
-        String worldId = worldKey.getValue().toString();
+    private void dryRun(Context ctx, ServerLevel world, ResourceKey<Level> worldKey, String worldName, CompoundTag nbt,
+                        BlockPos pos, StructurePlaceSettings placementData, AreaBounds structureBounds, Vec3i size,
+                        Rotation rotation, String lockId, UUID replacesId, boolean force) throws Exception {
+        String worldId = worldKey.identifier().toString();
         CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
         AtomicReference<AreaBounds> checked = new AtomicReference<>(structureBounds);
         OperationHttp.dispatch(server::execute, () -> {

@@ -4,15 +4,15 @@ import ca.waltermiller.mcpapi.operation.OperationHttp;
 import ca.waltermiller.mcpapi.operation.OperationRegistry;
 
 import io.javalin.Javalin;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.SpawnReason;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKey;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
@@ -35,10 +35,10 @@ public class EntitiesEndpoint extends APIEndpoint {
 
     private void init() {
         app.get("/api/world/entities", ctx -> {
-            var entityInfos = Registries.ENTITY_TYPE.stream()
+            var entityInfos = BuiltInRegistries.ENTITY_TYPE.stream()
                     .map(type -> new EntityInfo(
-                            Registries.ENTITY_TYPE.getId(type).toString(),
-                            type.getUntranslatedName()))
+                            BuiltInRegistries.ENTITY_TYPE.getKey(type).toString(),
+                            type.toShortString()))
                     .toList();
             ctx.json(entityInfos);
         });
@@ -54,17 +54,17 @@ public class EntitiesEndpoint extends APIEndpoint {
                 return;
             }
 
-            RegistryKey<World> worldKey = WorldResolver.resolveWorldKey(req.world);
-            ServerWorld world = worldKey != null ? server.getWorld(worldKey) : null;
+            ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(req.world);
+            ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
             if (world == null) {
                 ctx.status(400).json(Map.of("error", "Unknown world: " + req.world));
                 return;
             }
 
-            EntityType<?> entityType = Registries.ENTITY_TYPE.get(EntityCustomizer.entityId(req.type));
+            EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getValue(EntityCustomizer.entityId(req.type));
             int count = req.count != null ? req.count : 1;
             LOGGER.info("Spawning {} x {} ({} entities incl. passengers) at ({}, {}, {}) in world {}",
-                    count, req.type, total, req.x, req.y, req.z, worldKey.getValue());
+                    count, req.type, total, req.x, req.y, req.z, worldKey.identifier());
 
             CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
             OperationHttp.dispatch(server::execute, () -> {
@@ -77,24 +77,24 @@ public class EntitiesEndpoint extends APIEndpoint {
                         double x = req.x + 0.5 + offset[0];
                         double z = req.z + 0.5 + offset[1];
                         Entity root = createWithPassengers(world, entityType, req.options, x, req.y, z, ignored);
-                        if (!world.spawnNewEntityAndPassengers(root)) {
+                        if (!world.tryAddFreshEntityWithPassengers(root)) {
                             throw new IllegalStateException("Failed to spawn " + req.type + " in world");
                         }
                         spawned.add(root);
                         results.add(describe(root));
                     }
                     Entity first = spawned.getFirst();
-                    LOGGER.info("Spawned {} entities, first {} with UUID {}", spawned.size(), req.type, first.getUuid());
+                    LOGGER.info("Spawned {} entities, first {} with UUID {}", spawned.size(), req.type, first.getUUID());
                     Map<String, Object> response = new LinkedHashMap<>();
                     response.put("success", true);
                     response.put("type", req.type);
-                    response.put("uuid", first.getUuid().toString());
+                    response.put("uuid", first.getUUID().toString());
                     response.put("position", position(first));
                     response.put("entities", results);
                     response.put("ignored", List.copyOf(ignored));
                     future.complete(response);
                 } catch (Exception e) {
-                    spawned.forEach(root -> root.streamSelfAndPassengers().forEach(Entity::discard));
+                    spawned.forEach(root -> root.getSelfAndPassengers().forEach(Entity::discard));
                     future.completeExceptionally(e);
                 }
             }, future);
@@ -106,37 +106,37 @@ public class EntitiesEndpoint extends APIEndpoint {
         });
     }
 
-    private static Entity createWithPassengers(ServerWorld world, EntityType<?> type, SpawnOptions options,
+    private static Entity createWithPassengers(ServerLevel world, EntityType<?> type, SpawnOptions options,
                                                double x, double y, double z, Set<String> ignored) {
-        Entity entity = create(world, type, options, BlockPos.ofFloored(x, y, z), ignored);
+        Entity entity = create(world, type, options, BlockPos.containing(x, y, z), ignored);
         if (entity == null) {
-            throw new IllegalStateException("Failed to create entity: " + Registries.ENTITY_TYPE.getId(type));
+            throw new IllegalStateException("Failed to create entity: " + BuiltInRegistries.ENTITY_TYPE.getKey(type));
         }
-        entity.setPosition(x, y, z);
+        entity.setPos(x, y, z);
         if (options != null && options.passengers != null) {
             for (PassengerSpec spec : options.passengers) {
-                EntityType<?> passengerType = Registries.ENTITY_TYPE.get(EntityCustomizer.entityId(spec.type));
+                EntityType<?> passengerType = BuiltInRegistries.ENTITY_TYPE.getValue(EntityCustomizer.entityId(spec.type));
                 Entity passenger = createWithPassengers(world, passengerType, spec.options, x, y, z, ignored);
-                if (!passenger.startRiding(entity, true)) {
-                    ignored.add("passenger " + spec.type + " (could not ride " + Registries.ENTITY_TYPE.getId(type) + ")");
+                if (!passenger.startRiding(entity, true, true)) {
+                    ignored.add("passenger " + spec.type + " (could not ride " + BuiltInRegistries.ENTITY_TYPE.getKey(type) + ")");
                 }
             }
         }
         return entity;
     }
 
-    private static <T extends Entity> T create(ServerWorld world, EntityType<T> type, SpawnOptions options,
+    private static <T extends Entity> T create(ServerLevel world, EntityType<T> type, SpawnOptions options,
                                                BlockPos pos, Set<String> ignored) {
-        return type.create(world, EntityCustomizer.of(options, world, ignored), pos, SpawnReason.COMMAND, false, false);
+        return type.create(world, EntityCustomizer.of(options, world, ignored), pos, EntitySpawnReason.COMMAND, false, false);
     }
 
     private static Map<String, Object> describe(Entity entity) {
         Map<String, Object> info = new LinkedHashMap<>();
-        info.put("type", Registries.ENTITY_TYPE.getId(entity.getType()).toString());
-        info.put("uuid", entity.getUuid().toString());
+        info.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());
+        info.put("uuid", entity.getUUID().toString());
         info.put("position", position(entity));
-        if (entity.hasPassengers()) {
-            info.put("passengers", entity.getPassengerList().stream().map(EntitiesEndpoint::describe).toList());
+        if (entity.isVehicle()) {
+            info.put("passengers", entity.getPassengers().stream().map(EntitiesEndpoint::describe).toList());
         }
         return info;
     }

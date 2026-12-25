@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A Minecraft 1.21.7 Fabric mod plus a Python Model Context Protocol (MCP) server that lets AI models act on a Minecraft server. The mod exposes REST endpoints on port 7070 (override with `-Dapi.port`); the MCP server wraps them as tools.
+A Minecraft 26.4.1 Fabric mod plus a Python Model Context Protocol (MCP) server that lets AI models act on a Minecraft server. The mod exposes REST endpoints on port 7070 (override with `-Dapi.port`); the MCP server wraps them as tools.
 
 - Java Fabric mod (Javalin REST API) — architecture in `src/CLAUDE.md`
 - Python MCP server (stdio and SSE/streamable HTTP) — `mcp/CLAUDE.md`
@@ -26,7 +26,7 @@ curl -X POST http://localhost:7080/index/rebuild   # rebuild schematic search in
 
 Python projects (`mcp/`, `schematic-service/`, `starlark-service/`): run everything from the project directory with `uv run` (e.g. `uv run pytest`).
 
-Database integration tests (`DatabaseIntegrationTest`, `AtomicQueueIntegrationTest`, `ProvenanceIntegrationTest`) only run with the `DB_TEST` env var set, and the latter two require a `DB_NAME` containing `test`. Testing practices: `TESTING.md` (extract pure logic from endpoints; avoid mocking heavy Minecraft classes such as `ServerWorld`/`MinecraftServer`).
+Database integration tests (`DatabaseIntegrationTest`, `AtomicQueueIntegrationTest`, `ProvenanceIntegrationTest`) only run with the `DB_TEST` env var set, and the latter two require a `DB_NAME` containing `test`. Testing practices: `TESTING.md` (extract pure logic from endpoints; avoid mocking heavy Minecraft classes such as `ServerLevel`/`MinecraftServer`).
 
 ## Key Patterns
 
@@ -36,11 +36,12 @@ Database integration tests (`DatabaseIntegrationTest`, `AtomicQueueIntegrationTe
 4. **Database Access**: Use repository pattern with connection pooling via HikariCP; shared JDBC helpers live in `repository/JdbcSupport`; multi-statement writes use `*WithConnection` variants so they run in one transaction
 5. **Async Operations**: Use `CompletableFuture` for non-blocking build task execution; endpoints wait on futures via `APIEndpoint.respond()` with an explicit timeout
 6. **Error Handling**: Validation/bad-input errors return 400, server-side failures 500, as JSON `{"error": ...}` objects; `BuildTaskEndpoint.handle()` maps `IllegalArgumentException`→400, `IllegalStateException`→409, `SQLException`→500
-7. **World Resolution**: Never inline `RegistryKey.of(RegistryKeys.WORLD, ...)` — use `WorldResolver.resolveWorldKey()`
+7. **World Resolution**: Never inline `ResourceKey.create(Registries.DIMENSION, ...)` — use `WorldResolver.resolveWorldKey()`
 8. **MCP Tool Design**: Each tool handler returns `CallToolResult` with formatted text content. Some clients (Claude Code) show the model only `structuredContent` when a result has it, so dispatch (`server.call_tool`) copies the text summary into it as a leading `text` key (`formatting.with_text_summary`; skipped when the text is a JSON dump). Put hints and warnings in the text, and don't use a top-level `text` key in structured payloads
 9. **Optional Services**: Schematic service, Elasticsearch, and the Starlark build service must fail gracefully from MCP and must not affect Minecraft startup
-10. **Area Locks**: New write paths must compute conservative bounds (`PlacementBounds`) and go through `AreaLockService` (e.g. `GuardedPlacement`) on the server thread; new MCP write tools must be added to `LOCK_WRITE_TOOLS`
-11. **Starlark Build Loop**: `build_starlark_structure` failures return HTTP 200 with structured diagnostics (not exceptions) so the MCP user can edit and resubmit; untrusted script execution stays in the service's sandboxed subprocess
+10. **Structure NBT**: `StructureTemplate.load` does not data-fix. Pass structure NBT from outside the running server (uploads, files) through `StructureNbt.upgrade` first, or structures from before 26.x load as all air. Palette entries are `id`/`properties` in the mod; the Starlark service still writes and reads `Name`/`Properties` (DataVersion 4438), which the mod upgrades on upload and `regions.normalize` converts back for captured regions
+11. **Area Locks**: New write paths must compute conservative bounds (`PlacementBounds`) and go through `AreaLockService` (e.g. `GuardedPlacement`) on the server thread; new MCP write tools must be added to `LOCK_WRITE_TOOLS`
+12. **Starlark Build Loop**: `build_starlark_structure` failures return HTTP 200 with structured diagnostics (not exceptions) so the MCP user can edit and resubmit; untrusted script execution stays in the service's sandboxed subprocess
 
 
 ## Development Notes

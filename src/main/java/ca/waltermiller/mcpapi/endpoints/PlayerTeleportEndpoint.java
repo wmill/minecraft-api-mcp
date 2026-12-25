@@ -5,11 +5,11 @@ import ca.waltermiller.mcpapi.operation.OperationRegistry;
 
 import io.javalin.Javalin;
 import io.javalin.http.Context;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -34,22 +34,22 @@ public class PlayerTeleportEndpoint extends APIEndpoint {
             OperationHttp.dispatch(server::execute, () -> {
                 try {
                     // Find the player by name
-                    ServerPlayerEntity player = server.getPlayerManager().getPlayer(request.player_name());
+                    ServerPlayer player = server.getPlayerList().getPlayerByName(request.player_name());
                     if (player == null) {
                         future.complete(new TeleportResult(404, new ErrorResponse("Player not found: " + request.player_name())));
                         return;
                     }
 
                     // Get the target dimension
-                    RegistryKey<World> dimensionKey = WorldResolver.resolveWorldKey(request.dimension());
-                    ServerWorld targetWorld = dimensionKey != null ? server.getWorld(dimensionKey) : null;
+                    ResourceKey<Level> dimensionKey = WorldResolver.resolveWorldKey(request.dimension());
+                    ServerLevel targetWorld = dimensionKey != null ? server.getLevel(dimensionKey) : null;
                     if (targetWorld == null) {
                         future.complete(new TeleportResult(400, new ErrorResponse("Invalid dimension: " + request.dimension())));
                         return;
                     }
 
                     // Teleport the player
-                    player.teleport(targetWorld, request.x(), request.y(), request.z(), Set.of(), request.yaw(), request.pitch(), false);
+                    player.teleportTo(targetWorld, request.x(), request.y(), request.z(), Set.of(), request.yaw(), request.pitch(), false);
 
                     // Create response
                     TeleportResponse response = new TeleportResponse(
