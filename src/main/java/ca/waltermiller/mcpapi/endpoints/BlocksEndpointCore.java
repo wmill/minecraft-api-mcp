@@ -1,10 +1,13 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.preview.BlockSink;
 import ca.waltermiller.mcpapi.preview.WorldBlockSink;
+import ca.waltermiller.mcpapi.snapshot.RegionSnapshot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -17,6 +20,7 @@ import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -27,6 +31,7 @@ import java.util.concurrent.CompletableFuture;
  */
 public class BlocksEndpointCore {
     static final int MAX_CHUNK_SIZE = 64;         // per dimension
+    static final int MAX_SET_CELLS = 4_096;       // enclosing box of a block set, nulls included
     static final int MAX_HEIGHTMAP_POINTS = 10_000;
 
     private final AreaLockService locks;
@@ -53,6 +58,13 @@ public class BlocksEndpointCore {
     public CompletableFuture<BlockSetResult> setBlocks(BlockSetRequest request, String lockId) {
         CompletableFuture<BlockSetResult> future = new CompletableFuture<>();
 
+        try {
+            CheckedDimensions.arrayVolume(MAX_SET_CELLS, request.blocks);
+        } catch (IllegalArgumentException e) {
+            future.complete(new BlockSetResult(false, e.getMessage(), 0, 0, null, 400));
+            return future;
+        }
+
         // Validate world
         ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
 
@@ -67,17 +79,35 @@ public class BlocksEndpointCore {
 
         // Execute on server thread
         GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
-            () -> PlacementBounds.of(request), () -> setBlocksInto(new WorldBlockSink(world), request, worldKey), BlockSetResult::success, future);
+            () -> PlacementBounds.of(request), () -> setBlocksUndoably(world, request, worldKey), BlockSetResult::success, future);
 
         return future;
     }
 
+    /** Writes the blocks and keeps what the written cells held before and after. Server thread, inside the area lock. */
+    private BlockSetResult setBlocksUndoably(ServerLevel world, BlockSetRequest request, ResourceKey<Level> worldKey) {
+        AreaBounds requested = PlacementBounds.of(request);
+        CompoundTag before = requested == null ? null : RegionSnapshot.capture(world, requested);
+        Map<BlockPos, BlockState> written = new LinkedHashMap<>();
+        BlockSetResult result = setBlocksInto(new WorldBlockSink(world), request, worldKey, written);
+        if (written.isEmpty()) return result;
+        CompoundTag after = RegionSnapshot.capture(world, requested);
+        return result.withEdit(new BlockEdit(worldKey.identifier().toString(), requested, written.size(), mainBlock(written.values()),
+            RegionSnapshot.only(before, requested, written.keySet()), RegionSnapshot.only(after, requested, written.keySet())));
+    }
+
+    private static String mainBlock(java.util.Collection<BlockState> states) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (BlockState state : states) counts.merge(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), 1, Integer::sum);
+        return java.util.Collections.max(counts.entrySet(), Map.Entry.comparingByValue()).getKey();
+    }
+
     /**
-     * Core block-setting loop against a sink. Runs synchronously on the caller's thread —
-     * the sink is responsible for thread-safety if it touches the world. Split from setBlocks
-     * so dry-run callers can pass a recording sink.
+     * Core block-setting loop against a sink, adding each cell it changed to {@code written}. Runs
+     * synchronously on the caller's thread.
      */
-    public BlockSetResult setBlocksInto(BlockSink sink, BlockSetRequest request, ResourceKey<Level> worldKey) {
+    BlockSetResult setBlocksInto(BlockSink sink, BlockSetRequest request, ResourceKey<Level> worldKey,
+                                 Map<BlockPos, BlockState> written) {
         try {
             int blocksSet = 0;
             int blocksSkipped = 0;
@@ -103,6 +133,7 @@ public class BlocksEndpointCore {
 
                         if (sink.setBlockState(pos, blockState)) {
                             blocksSet++;
+                            written.put(pos, blockState);
                         } else {
                             logger.warn("Failed to set block {} at {}", blockData.block_name, pos);
                             blocksSkipped++;
@@ -347,9 +378,13 @@ public class BlocksEndpointCore {
 }
 
 // Result classes for core operations
-record BlockSetResult(boolean success, String error, int blocksSet, int blocksSkipped, String world, @com.fasterxml.jackson.annotation.JsonIgnore int failureStatus) implements OperationResult {
+record BlockSetResult(boolean success, String error, int blocksSet, int blocksSkipped, String world, @com.fasterxml.jackson.annotation.JsonIgnore int failureStatus, @com.fasterxml.jackson.annotation.JsonIgnore BlockEdit edit) implements OperationResult {
     BlockSetResult(boolean success, String error, int blocksSet, int blocksSkipped, String world) { this(success, error, blocksSet, blocksSkipped, world, 500); }
+    BlockSetResult(boolean success, String error, int blocksSet, int blocksSkipped, String world, int failureStatus) { this(success, error, blocksSet, blocksSkipped, world, failureStatus, null); }
+    BlockSetResult withEdit(BlockEdit edit) { return new BlockSetResult(success, error, blocksSet, blocksSkipped, world, failureStatus, edit); }
 }
+/** What a block set changed: snapshots of only the written cells, relative to the minimum corner of {@code bounds}. */
+record BlockEdit(String world, AreaBounds bounds, int blocks, String mainBlock, CompoundTag before, CompoundTag after) {}
 record ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks, List<SignData> signs, @com.fasterxml.jackson.annotation.JsonIgnore int failureStatus) implements OperationResult {
     ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks) { this(success, error, world, startPosition, size, blocks, List.of(), 500); }
     ChunkResult(boolean success, String error, String world, Map<String, Integer> startPosition, Map<String, Integer> size, BlockData[][][] blocks, int failureStatus) { this(success, error, world, startPosition, size, blocks, List.of(), failureStatus); }

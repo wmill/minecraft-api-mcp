@@ -119,7 +119,21 @@ Already-undone
 builds whose snapshots were deleted by the old implementation cannot be recovered
 automatically. Existing unconsumed undo snapshots remain compatible.
 
-Unrecorded edits that happen after the placement, such as players or `set_blocks`,
+### Block edits (`set_blocks`)
+
+`POST /api/world/blocks/set` takes at most 4,096 cells (the array's enclosing box, nulls
+included; 400 above that) and records each call that changes something as a `BLOCK_EDIT`
+build, returning `build_id` and `undo_available`. Unlike a placement, its snapshots hold only the cells
+it wrote, so undo and redo leave everything between them alone. Neighbours that reacted to
+the edit, such as a torch that dropped when its wall was removed, are not restored. Cells that
+were already the requested block do not count as written.
+
+An edit counts as a later build in conflict checks: undoing or revising a building that was
+fixed with `set_blocks` returns a conflict naming the edit if its blocks would be lost.
+Undo the edit first, or pass `force`. Surveys and dry runs list edits under `builds.edits`,
+outside `total`. `verify_build` and `revise_build` do not apply to them.
+
+Unrecorded edits that happen after the placement, such as players or prefab tools,
 are overwritten by undo/redo without warning, but saved in the reverse snapshot.
 
 ### Staged NBT placements

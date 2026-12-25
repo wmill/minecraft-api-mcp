@@ -173,9 +173,32 @@ public class BuildService {
         return savedBuild;
     }
 
+    /**
+     * Records a completed set_blocks edit as a one-task build over the cuboid of its written cells, in the
+     * same task-data shape as an NBT placement so undo/redo reuse its bounds.
+     */
+    public Build recordBlockEdit(String world, int x, int y, int z, int sizeX, int sizeY, int sizeZ,
+                                 int blocks, String mainBlock) throws SQLException {
+        String label = mainBlock.startsWith("minecraft:") ? mainBlock.substring("minecraft:".length()) : mainBlock;
+        Build savedBuild = buildRepository.create(new Build("Block edit: " + label + " (" + blocks
+            + (blocks == 1 ? " block)" : " blocks)"), "Auto-recorded set_blocks edit", world));
+
+        ObjectNode taskData = Json.MAPPER.createObjectNode()
+            .put("x", x).put("y", y).put("z", z)
+            .put("size_x", sizeX).put("size_y", sizeY).put("size_z", sizeZ)
+            .put("rotation", "NONE").put("blocks_set", blocks);
+        BuildTask task = new BuildTask(savedBuild.getId(), 0, TaskType.BLOCK_EDIT, taskData, "Block edit");
+        task.markCompleted();
+        taskRepository.create(task);
+
+        savedBuild.setStatus(BuildStatus.COMPLETED);
+        buildRepository.update(savedBuild);
+        return savedBuild;
+    }
+
     /** Task types recorded after a direct write; restorable from snapshots but never executed. */
     static boolean isSnapshotOnly(TaskType type) {
-        return type == TaskType.NBT_STRUCTURE || type == TaskType.TERRAIN_SMOOTH;
+        return type == TaskType.NBT_STRUCTURE || type == TaskType.TERRAIN_SMOOTH || type == TaskType.BLOCK_EDIT;
     }
 
     /** Where a recorded NBT placement was written, as needed to rebuild its bounds. */
@@ -187,7 +210,7 @@ public class BuildService {
     }
 
     /**
-     * Loads the single NBT_STRUCTURE or TERRAIN_SMOOTH task of an auto-recorded placement. Empty when the build does not exist;
+     * Loads the single NBT_STRUCTURE, TERRAIN_SMOOTH or BLOCK_EDIT task of an auto-recorded placement. Empty when the build does not exist;
      * IllegalArgumentException when it is not an NBT placement, IllegalStateException when already reverted.
      */
     public Optional<NbtPlacement> getNbtPlacement(UUID buildId) throws SQLException {
@@ -221,7 +244,7 @@ public class BuildService {
     private NbtPlacement readPlacement(Build build) throws SQLException {
         List<BuildTask> tasks = taskRepository.findByBuildIdOrdered(build.getId());
         if (tasks.size() != 1 || !isSnapshotOnly(tasks.get(0).getTaskType())) {
-            throw new IllegalArgumentException("Only NBT structure placements and terrain smoothing have placement records "
+            throw new IllegalArgumentException("Only NBT structure placements, terrain smoothing and block edits have placement records "
                 + "(undo, redo, source, verify, revise); build " + build.getId() + " is a task-queue build");
         }
         JsonNode data = tasks.get(0).getTaskData();

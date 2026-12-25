@@ -342,6 +342,7 @@ public class BoundingBox {
                 return fromPrefabRequest(taskData);
             case NBT_STRUCTURE:
             case TERRAIN_SMOOTH:
+            case BLOCK_EDIT:
                 return fromNbtStructureRequest(taskData);
             default:
                 return null;

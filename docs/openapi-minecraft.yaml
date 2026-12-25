@@ -424,6 +424,9 @@ paths:
     post:
       tags: [blocks]
       summary: Set a 3-D array of blocks
+      description: >-
+        At most 4096 cells (enclosing box of the array, nulls included). Recorded as a BLOCK_EDIT build
+        whose undo and redo restore only the cells written.
       operationId: setBlocks
       requestBody:
         required: true
@@ -444,6 +447,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BlockSetResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "500":
           $ref: "#/components/responses/ServerError"
 
@@ -1386,7 +1391,7 @@ paths:
                   placement:
                     type: object
                     properties:
-                      type: {type: string, enum: [NBT_STRUCTURE, TERRAIN_SMOOTH]}
+                      type: {type: string, enum: [NBT_STRUCTURE, TERRAIN_SMOOTH, BLOCK_EDIT]}
                       filename: {type: string}
                       origin: {$ref: "#/components/schemas/Position3D"}
                       size: {$ref: "#/components/schemas/Position3D"}
@@ -1919,8 +1924,10 @@ components:
         truncated: {type: boolean}
         entries:
           type: array
-          maxItems: 5
+          maxItems: 20
           items: {type: object}
+        terrain: {type: object, description: "Terrain-smoothing builds, not counted in total"}
+        edits: {type: object, description: "set_blocks edits, not counted in total"}
 
     SiteSurveyResponse:
       type: object
@@ -2151,6 +2158,7 @@ components:
         - PREFAB_LADDER
         - NBT_STRUCTURE
         - TERRAIN_SMOOTH
+        - BLOCK_EDIT
 
     HeightmapType:
       type: string
@@ -2468,6 +2476,15 @@ components:
           type: integer
         world:
           type: string
+        build_id:
+          type: string
+          format: uuid
+          description: Recorded edit; absent when nothing was recorded
+        undo_available:
+          type: boolean
+        undo_unavailable_reason:
+          type: string
+          enum: [nothing_changed, snapshots_disabled, build_not_recorded, snapshot_write_failed]
 
     ChunkRequest:
       type: object

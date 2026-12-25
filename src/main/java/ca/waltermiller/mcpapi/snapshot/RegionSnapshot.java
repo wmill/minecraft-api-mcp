@@ -5,7 +5,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -36,6 +38,32 @@ public final class RegionSnapshot {
     public static CompoundTag capture(ServerLevel world, AreaBounds bounds) {
         return StructureTemplate.createFromWorld(world, min(bounds), size(bounds), "", false, List.of())
             .save(new CompoundTag());
+    }
+
+    /**
+     * The snapshot reduced to the given world positions. Restoring it writes only those cells, so an edit
+     * scattered through a cuboid can be undone without reverting what lies between its blocks.
+     */
+    public static CompoundTag only(CompoundTag snapshot, AreaBounds bounds, Set<BlockPos> positions) {
+        BlockPos origin = min(bounds);
+        CompoundTag reduced = snapshot.copy();
+        ListTag kept = new ListTag();
+        snapshot.getListOrEmpty("blocks").compoundStream()
+            .filter(entry -> positions.contains(worldPos(entry, origin))).forEach(entry -> kept.add(entry.copy()));
+        reduced.put("blocks", kept);
+        return reduced;
+    }
+
+    /** World positions a snapshot of these bounds holds. */
+    public static Set<BlockPos> positions(CompoundTag snapshot, AreaBounds bounds) {
+        BlockPos origin = min(bounds);
+        return snapshot.getListOrEmpty("blocks").compoundStream().map(entry -> worldPos(entry, origin))
+            .collect(Collectors.toSet());
+    }
+
+    private static BlockPos worldPos(CompoundTag entry, BlockPos origin) {
+        ListTag local = entry.getListOrEmpty("pos");
+        return origin.offset(local.getIntOr(0, 0), local.getIntOr(1, 0), local.getIntOr(2, 0));
     }
 
     /** Places a snapshot back at its minimum corner without rotation. */
@@ -116,8 +144,7 @@ public final class RegionSnapshot {
         snapshot.getListOrEmpty("blocks").compoundStream().forEach(entry -> {
             int index = entry.getIntOr("state", 0);
             if (index < 0 || index >= states.size()) return;
-            ListTag local = entry.getListOrEmpty("pos");
-            byPos.put(origin.offset(local.getIntOr(0, 0), local.getIntOr(1, 0), local.getIntOr(2, 0)), states.get(index));
+            byPos.put(worldPos(entry, origin), states.get(index));
         });
         return byPos;
     }

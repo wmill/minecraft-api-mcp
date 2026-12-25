@@ -19,14 +19,14 @@ Most endpoints extend the `APIEndpoint` base class; the area lock, area marker, 
 **Shared helpers:**
 - `WorldResolver.resolveWorldKey(String)` - single place that maps world identifier strings to registry keys (null/blank → overworld, malformed → null; callers treat null as "unknown world" and return 400)
 - `OperationResult` - common `success()`/`error()`/`failureStatus()` interface implemented by all core result records, used by `APIEndpoint.respond` and `GuardedPlacement`
-- `CheckedDimensions` - overflow-safe span/volume/end checks run before world access or allocation (heightmap 10,000 points, chunk 64 per dimension)
+- `CheckedDimensions` - overflow-safe span/volume/end checks run before world access or allocation (heightmap 10,000 points, chunk 64 per dimension, block set 4,096 cells)
 - `PlacementBounds` - conservative bounds of a direct write (including stair clearance and rotated NBT) used for area-lock checks
 - `GuardedPlacement` - submits a placement to the server thread through `AreaLockService.execute()` so the lock check and the write happen together
 - `StructurePlacementEffect` - small smoke-particle burst emitted after NBT placement/restore
 
 **Key Endpoints:**
 - `PlayersEndpoint` - Query online players with positions/rotations
-- `BlocksEndpoint` - Read/write block data, handle chunks, heightmap queries and top-down terrain maps (core logic in `BlocksEndpointCore`)
+- `BlocksEndpoint` - Read/write block data, handle chunks, heightmap queries and top-down terrain maps (core logic in `BlocksEndpointCore`). Block sets are recorded as undoable `BLOCK_EDIT` builds whose snapshots hold only the written cells (`RegionSnapshot.only`)
 - `EntitiesEndpoint` - List entity types, spawn entities; spawn accepts `count`/`spread` and typed `options` (name, glow, no_ai, gear, effects, variant/color, profession, size, charged creeper, tamed_by, nested passengers) applied via the `EntityType.create` afterConsumer (`EntityCustomizer`, validation in `EntitySpawnSpec`); inapplicable options come back as `ignored`. Creeper `charged` needs the access widener `src/main/resources/mcpapi.accesswidener`
 - `MessageEndpoint` - Send messages to players (broadcast or targeted)
 - `PlayerTeleportEndpoint` - Teleport players to coordinates
@@ -84,7 +84,7 @@ Top-down terrain maps for LLM site reading (`POST /api/world/blocks/heightmap/ma
 #### Site Survey
 **Location**: `src/main/java/ca/waltermiller/mcpapi/survey/`
 
-`SiteSurvey` (pure measurement; `sampleLoaded` for partly loaded areas), `WorldSurveyTerrain` (column scans from `WORLD_SURFACE`, only already-loaded chunks, max 10,000 columns per survey), `SurveyOccupancy` (overlapping reservations and recorded builds, at most `ENTRY_LIMIT` entries each; terrain-smoothing-only builds go under `builds.terrain`, the caller's own reservation is left out; `buildFootprints` gives task boxes of builds still in the world) and `PlotFinder` (pure plot ranking: prefix-sum rejection, exact grading of survivors, automatic candidate step under a work budget, greedy non-overlapping picks). Never modifies blocks or renews locks. See `docs/site-survey.md`.
+`SiteSurvey` (pure measurement; `sampleLoaded` for partly loaded areas), `WorldSurveyTerrain` (column scans from `WORLD_SURFACE`, only already-loaded chunks, max 10,000 columns per survey), `SurveyOccupancy` (overlapping reservations and recorded builds, at most `ENTRY_LIMIT` entries each; terrain-smoothing-only builds go under `builds.terrain` and `set_blocks` edits under `builds.edits`, the caller's own reservation is left out; `buildFootprints` gives task boxes of builds still in the world) and `PlotFinder` (pure plot ranking: prefix-sum rejection, exact grading of survivors, automatic candidate step under a work budget, greedy non-overlapping picks). Never modifies blocks or renews locks. See `docs/site-survey.md`.
 
 #### Access Check
 **Location**: `src/main/java/ca/waltermiller/mcpapi/access/`
@@ -102,7 +102,7 @@ Records completed placements as builds with one task each, for undo/redo, revisi
 
 **Task Types:**
 - `BLOCK_SET`, `BLOCK_FILL`, `PREFAB_*` - Written only by the removed queue. Keep the enum values and the `BoundingBox.fromTaskData` parsing: existing rows still count in surveys, `find_plot` and location queries
-- `NBT_STRUCTURE` / `TERRAIN_SMOOTH` - Auto-recorded direct writes (NBT placement, terrain smoothing); snapshot-restorable via undo/redo
+- `NBT_STRUCTURE` / `TERRAIN_SMOOTH` / `BLOCK_EDIT` - Auto-recorded direct writes (NBT placement, terrain smoothing, `set_blocks`); snapshot-restorable via undo/redo
 
 **Database Schema:**
 - `builds` table: Build metadata (id, name, description, world, status, timestamps, `parent_build_id` for revisions)

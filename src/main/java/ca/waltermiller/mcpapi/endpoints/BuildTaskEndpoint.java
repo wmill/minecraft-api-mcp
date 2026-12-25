@@ -296,7 +296,13 @@ public class BuildTaskEndpoint extends APIEndpoint {
         return locks.execute(worldKey.identifier().toString(), bounds, lockId, () -> {
             try {
                 new SnapshotRestorer(snapshots).restore(buildId, redo,
-                    () -> RegionSnapshot.capture(world, bounds),
+                    () -> {
+                        var current = RegionSnapshot.capture(world, bounds);
+                        if (placement.type() != TaskType.BLOCK_EDIT) return current;
+                        // Block edits restore only the cells they wrote, in both directions.
+                        return RegionSnapshot.only(current, bounds,
+                            RegionSnapshot.positions(snapshots.load(buildId, redo).orElseThrow(), bounds));
+                    },
                     snapshot -> RegionSnapshot.restore(world, ca.waltermiller.mcpapi.snapshot.StructureNbt.load(snapshot), bounds),
                     () -> {
                         if (redo) buildService.markRestored(build);
