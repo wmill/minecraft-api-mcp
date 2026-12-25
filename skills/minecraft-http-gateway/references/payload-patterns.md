@@ -7,8 +7,8 @@ Use scripts first. Use `call_api.py` only when a helper does not cover the endpo
 ```bash
 uv run --project mcp python skills/minecraft-http-gateway/scripts/call_api.py \
   post \
-  /api/world/blocks/fill \
-  --data '{"x1":0,"y1":64,"z1":0,"x2":4,"y2":64,"z2":4,"block_type":"minecraft:stone"}'
+  /api/world/blocks/set \
+  --data '{"start_x":0,"start_y":64,"start_z":0,"blocks":[[[{"block_name":"minecraft:stone"}]]]}'
 ```
 
 Writes inside a reserved area need the token: add `--lock-id <token>` (sent as `X-Area-Lock-Id`) or set `MINECRAFT_AREA_LOCK_ID`. `--base-url` also works for the Starlark (7090) and schematic (7080) services, whose paths have no `/api` prefix.
@@ -60,36 +60,6 @@ The block array is ordered as X, then Y, then Z. Use `null` for no change.
   ]
 }
 ```
-
-## Build Task Payload
-
-```json
-{
-  "task_type": "BLOCK_FILL",
-  "description": "stone pad",
-  "task_data": {
-    "x1": 0,
-    "y1": 64,
-    "z1": 0,
-    "x2": 10,
-    "y2": 64,
-    "z2": 10,
-    "block_type": "minecraft:stone",
-    "notify_neighbors": false
-  }
-}
-```
-
-Common task types:
-
-- `BLOCK_SET`
-- `BLOCK_FILL`
-- `PREFAB_DOOR`
-- `PREFAB_STAIRS`
-- `PREFAB_WINDOW`
-- `PREFAB_TORCH`
-- `PREFAB_SIGN`
-- `PREFAB_LADDER`
 
 ## Undo / Redo Payload
 

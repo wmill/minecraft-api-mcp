@@ -6,10 +6,9 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Abstraction over block writes so task execution can be redirected from the live world
- * to an in-memory recorder (for dry-run previews). Reads delegate to the underlying
- * world but, for recording sinks, pending writes shadow the world so later tasks see
- * earlier tasks' placements.
+ * Abstraction over block writes so the block and prefab cores can run against the live world
+ * or an in-memory recorder (tests). Reads delegate to the underlying world but, for recording
+ * sinks, pending writes shadow the world so later writes see earlier ones.
  */
 public interface BlockSink {
     boolean setBlockState(BlockPos pos, BlockState state, int flags);

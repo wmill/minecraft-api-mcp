@@ -77,8 +77,8 @@ All heights are standing Y: the first air block above the ground, the same as
 
    Vegetation on `built` columns, such as a roof garden, is left alone.
 4. **Record**: a `TERRAIN_SMOOTH` build is recorded with the same task-data shape
-   as an NBT placement, so `undo_build` and `redo_build` work unchanged. These
-   builds cannot be executed, replayed or cloned. The write bounds run from one
+   as an NBT placement, so `undo_build` and `redo_build` work unchanged. The
+   write bounds run from one
    block below the lower of the old and new ground up to the highest vegetation.
 
 ## Limits and caveats

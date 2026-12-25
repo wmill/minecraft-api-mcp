@@ -45,15 +45,14 @@ class PlacementBoundsTest {
     }
 
     @Test
-    void everyPrefabAndFillFootprintIsBlockedBeforeMutation() {
+    void everyPrefabFootprintIsBlockedBeforeMutation() {
         DoorRequest door = new DoorRequest(); door.facing = "south"; door.width = 3;
         StairRequest stair = new StairRequest(); stair.end_y = 4;
         WindowPaneRequest window = new WindowPaneRequest(); window.height = 4; window.end_x = 4;
         LadderRequest ladder = new LadderRequest(); ladder.height = 4;
-        FillBoxRequest fill = new FillBoxRequest(); fill.x1 = 4; fill.y2 = 4; fill.z2 = 4;
         List<AreaBounds> footprints = List.of(PlacementBounds.of(door), PlacementBounds.of(stair),
             PlacementBounds.of(window), PlacementBounds.of(ladder), PlacementBounds.of(new TorchRequest()),
-            PlacementBounds.of(new SignRequest()), PlacementBounds.of(fill));
+            PlacementBounds.of(new SignRequest()));
         var locks = new AreaLockService(Clock.systemUTC(), Duration.ofMinutes(15));
         locks.acquire("world", new AreaBounds(0, 0, 0, 0, 0, 0), "origin");
         var writes = new AtomicInteger();

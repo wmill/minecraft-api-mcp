@@ -37,13 +37,11 @@ Area locks let multiple MCP conversations build on one Minecraft server. They ar
 
 Keep the original build location if the player moves. A lock conflict must not cause automatic relocation, reacquisition, or a retry without the token. `list_area_locks` shows occupied areas and expiry times; it never returns other conversations' usable tokens. Optional `world` and `bounds` arguments filter the list.
 
-## Expiry and queued work
+## Expiry
 
 The default idle timeout is 900 seconds. Set `AREA_LOCK_IDLE_SECONDS` on the Minecraft server to change it; Docker Compose forwards this variable with a default of 900.
 
-Successful placements and explicit renewals/resizes restart the timer. Reads, previews, compilation, queue edits, status polls, rejected requests, and idle MCP connections do not. There is no automatic heartbeat. An operation already writing keeps its authorization until it finishes.
-
-Queued builds (HTTP only; there are no MCP tools for them) carry the token from execute/replay into each task. Checks happen when a task actually writes, so a reservation acquired or expired after submission is respected. On a lock failure the build stops and becomes `FAILED`: completed tasks remain placed and later tasks remain queued. The failed task's status response includes `lock_error` metadata. After explicitly resolving the reservation, `POST /api/builds/{id}/execute` retries failed/pending tasks while skipping completed tasks; `/replay` resets replayable tasks.
+Successful placements and explicit renewals/resizes restart the timer. Reads, previews, compilation, status polls, rejected requests, and idle MCP connections do not. There is no automatic heartbeat. An operation already writing keeps its authorization until it finishes.
 
 Reservations live in Minecraft server memory and do not require PostgreSQL. MCP disconnects/restarts do not remove them; Minecraft server restarts do. Old tokens fail after expiry or restart, even when the area is now unreserved.
 
@@ -56,7 +54,7 @@ Reservations live in Minecraft server memory and do not require PostgreSQL. MCP 
 | `PATCH /api/area-locks/{lock_id}` | `{}` to renew, or `{"bounds": {...}}` to resize | Updated reservation including token |
 | `DELETE /api/area-locks/{lock_id}` | No body | `{"success": true}` |
 
-Placement and execute/replay requests take the token in `X-Area-Lock-Id`, including multipart NBT uploads. HTTP 409 responses carry one of:
+Placement and undo/redo requests take the token in `X-Area-Lock-Id`, including multipart NBT uploads. HTTP 409 responses carry one of:
 
 - `area_locked`: another active reservation overlaps the requested bounds; includes reservation metadata and expiry.
 - `outside_area_lock`: the operation extends outside its reservation or uses another world; includes both requested and reserved coordinates.
@@ -66,7 +64,7 @@ Malformed bounds and other ordinary input validation errors use HTTP 400. The [O
 
 ## Placement coverage
 
-Checks cover block arrays/fills, doors, stairs, windows, torches, signs, ladders, NBT structures (including schematic and Starlark placement), direct fire placement, and queued tasks. Bounds conservatively enclose the whole operation: sparse arrays can include empty space between writes, stairs include four blocks of clearance, and rotation can place NBT blocks at negative offsets from the supplied origin.
+Checks cover block arrays, doors, stairs, windows, torches, signs, ladders, NBT structures (including schematic and Starlark placement), and direct fire placement. Bounds conservatively enclose the whole operation: sparse arrays can include empty space between writes, stairs include four blocks of clearance, and rotation can place NBT blocks at negative offsets from the supplied origin.
 
 Reservation conflicts reject a placement before its first write. This is not rollback for unrelated runtime failures. Player actions, entity behavior, later physics/fire/fluid effects, and build-record editing are outside these API reservations.
 

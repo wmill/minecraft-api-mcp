@@ -51,7 +51,7 @@ def pending_result(pending: PendingOperation) -> CallToolResult:
 
 def tracked_path(url: str) -> bool:
     path = urlsplit(url).path
-    return (path in {"/api/world/blocks/set", "/api/world/blocks/fill", "/api/world/structure/place",
+    return (path in {"/api/world/blocks/set", "/api/world/structure/place",
                      "/api/world/terrain/smooth", "/api/world/entities/spawn", "/api/players/teleport",
                      "/api/world/effects/rain-fire"}
             or path.startswith(("/api/world/prefabs/", "/api/message/", "/api/world/markers", "/api/area-locks"))

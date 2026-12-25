@@ -4,15 +4,12 @@ import ca.waltermiller.mcpapi.buildtask.Json;
 import ca.waltermiller.mcpapi.buildtask.model.*;
 import ca.waltermiller.mcpapi.buildtask.repository.*;
 import ca.waltermiller.mcpapi.database.DatabaseManager;
-import ca.waltermiller.mcpapi.endpoints.TaskExecutor;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.mock;
 
 /** Provenance and revision lineage against PostgreSQL (one transaction per record/undo/redo). */
 @EnabledIfEnvironmentVariable(named = "DB_TEST", matches = "true")
@@ -27,15 +24,13 @@ class ProvenanceIntegrationTest {
         manager.initialize();
         var config = manager.getDatabaseConfig();
         builds = new PostgreSQLBuildRepository(config);
-        service = new BuildService(builds, new PostgreSQLTaskRepository(config), new PostgreSQLBuildSourceRepository(config),
-            mock(TaskExecutor.class));
+        service = new BuildService(builds, new PostgreSQLTaskRepository(config), new PostgreSQLBuildSourceRepository(config));
     }
 
     @AfterEach void stop() throws Exception {
         // Children first: parent_build_id is ON DELETE SET NULL, sources and tasks cascade.
         Collections.reverse(created);
         for (UUID id : created) builds.deleteById(id);
-        if (service != null) { service.shutdown(); service.awaitTermination(System.nanoTime() + TimeUnit.SECONDS.toNanos(5)); }
     }
 
     private Build record(BuildSource source, UUID parent, BoundingBox restore) throws Exception {

@@ -1,4 +1,4 @@
-# Edit operations and task queues
+# Edit operations
 
 World edits, prefabs, NBT placement, terrain smoothing, entities, fire, teleport,
 messages, markers, reservations, and undo/redo register an operation before
@@ -49,31 +49,17 @@ Cleanup runs off the Minecraft server thread, lets background persistence settle
 waits at most ten seconds for owned workers, logs unresolved work, and then closes
 PostgreSQL.
 
-## Queue ordering and execution
+## Task queue removal
 
-Insertion positions and task orders are zero-based. An insertion beyond the queue
-length appends. Legacy orders remain unchanged on reads and execution; the next
-queue edit normalizes the queue to `0..N-1`. Edits preserve task IDs, payloads,
-descriptions, coordinates, statuses, errors, and execution timestamps.
+Queued build tasks (create, add, execute, replay, clone, translate, audit, preview) and
+box fills were removed in favour of Starlark structures; the code is at git tag
+`last-build-queue`. Builds they created stay in the database and still count in
+location queries, surveys and plot searches. Builds still `IN_PROGRESS` and tasks still
+`EXECUTING` from an older server are marked `FAILED` on startup.
 
-Append, insert, delete, reorder, task updates, translation, and
-execution/replay claims share a JDBC transaction and lock the build row before
-checking its status. In-progress, completed, and reverted builds reject queue
-edits. Reorder requires every existing task ID exactly once; it cannot introduce,
-omit, duplicate, or rewrite tasks.
+## Size limits
 
-Execute/replay claims the queue and sets `IN_PROGRESS` before HTTP 202 is returned.
-Duplicate claims return 409. Replay resets task status in that same transaction.
-Execution state is process-local, so on startup (before any endpoint is served)
-builds still `IN_PROGRESS` and tasks still `EXECUTING` are marked `FAILED`; they
-were interrupted by a crash or a shutdown that outlived its deadline. Inspect the
-region, then execute again (completed tasks are skipped) or replay.
-World execution holds no database transaction. Each task is persisted as
-`EXECUTING` before scheduling, and its final status is persisted only after actual
-completion. HTTP deadlines do not fail executing tasks.
-
-Fill volume is capped at 100,000 blocks, heightmaps at 10,000 points, and chunks at
-64 blocks per dimension. Dimensions must be positive and end coordinates must
-fit signed 32-bit coordinates. Subtraction and volume checks cannot wrap; fills
-and heightmaps accept reversed corners. Fill previews use the same cap. Invalid
+Heightmaps are capped at 10,000 points and chunks at 64 blocks per dimension.
+Dimensions must be positive and end coordinates must fit signed 32-bit coordinates.
+Subtraction and volume checks cannot wrap; heightmaps accept reversed corners. Invalid
 bounds fail before world access, dispatch, or allocation.

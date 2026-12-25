@@ -46,31 +46,6 @@ public class BuildTask {
     }
 
     /**
-     * Marks the task as failed with an error message.
-     */
-    public void markFailed(String errorMessage) {
-        this.status = TaskStatus.FAILED;
-        this.executedAt = Instant.now();
-        this.errorMessage = errorMessage;
-    }
-
-    /**
-     * Marks the task as currently executing.
-     */
-    public void markExecuting() {
-        this.status = TaskStatus.EXECUTING;
-    }
-
-    /**
-     * Resets the task for replay by clearing execution state.
-     */
-    public void resetForReplay() {
-        this.status = TaskStatus.QUEUED;
-        this.executedAt = null;
-        this.errorMessage = null;
-    }
-
-    /**
      * Updates the coordinates based on the current task data.
      */
     public void updateCoordinates() {

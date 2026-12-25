@@ -1,6 +1,5 @@
 package ca.waltermiller.mcpapi.buildtask.repository;
 
-import ca.waltermiller.mcpapi.buildtask.Json;
 import ca.waltermiller.mcpapi.buildtask.model.BuildTask;
 import ca.waltermiller.mcpapi.buildtask.model.TaskStatus;
 import ca.waltermiller.mcpapi.buildtask.model.TaskType;
@@ -13,7 +12,6 @@ import org.slf4j.LoggerFactory;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -100,107 +98,6 @@ public class PostgreSQLTaskRepository implements TaskRepository {
     }
 
     @Override
-    public Optional<BuildTask> findById(UUID id) throws SQLException {
-        String sql = "SELECT " + TASK_COLUMNS + " FROM build_tasks WHERE id = ?";
-        
-        try (Connection conn = connection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            
-            stmt.setObject(1, id);
-            
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (rs.next()) {
-                    return Optional.of(mapResultSetToTask(rs));
-                }
-                return Optional.empty();
-            }
-        }
-    }
-    
-    @Override
-    public BuildTask update(BuildTask task) throws SQLException {
-        try (Connection conn = connection()) {
-            updateWithConnection(conn, task);
-            return task;
-        }
-    }
-
-    @Override
-    public void updateAll(List<BuildTask> tasks) throws SQLException {
-        Connection conn = connection();
-        boolean ownsTransaction = transactionConnection == null;
-        try {
-            if (ownsTransaction) conn.setAutoCommit(false);
-
-            for (BuildTask task : tasks) {
-                updateWithConnection(conn, task);
-            }
-
-            if (ownsTransaction) conn.commit();
-            LOGGER.debug("Updated {} tasks atomically", tasks.size());
-        } catch (SQLException | RuntimeException | Error e) {
-            if (ownsTransaction) {
-                try { conn.rollback(); } catch (SQLException rollback) { e.addSuppressed(rollback); }
-            }
-            throw e;
-        } finally {
-            if (ownsTransaction) conn.setAutoCommit(true);
-            conn.close();
-        }
-    }
-
-    private void updateWithConnection(Connection conn, BuildTask task) throws SQLException {
-        String sql = """
-            UPDATE build_tasks
-            SET task_order = ?, task_type = ?, task_data = ?::jsonb, status = ?,
-                executed_at = ?, error_message = ?, min_x = ?, min_y = ?, min_z = ?,
-                max_x = ?, max_y = ?, max_z = ?, description = ?
-            WHERE id = ?
-            """;
-
-        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-
-            stmt.setInt(1, task.getTaskOrder());
-            stmt.setString(2, task.getTaskType().name());
-            stmt.setString(3, task.getTaskData() != null ? task.getTaskData().toString() : null);
-            stmt.setString(4, task.getStatus().name());
-            stmt.setTimestamp(5, task.getExecutedAt() != null ?
-                Timestamp.from(task.getExecutedAt()) : null);
-            stmt.setString(6, task.getErrorMessage());
-            bindCoordinates(stmt, 7, task.getCoordinates());
-            stmt.setString(13, task.getDescription());
-            stmt.setObject(14, task.getId());
-
-            int rowsAffected = stmt.executeUpdate();
-            if (rowsAffected == 0) {
-                throw new SQLException("Updating task failed, task not found: " + task.getId());
-            }
-
-            LOGGER.debug("Updated task with ID: {}", task.getId());
-        }
-    }
-
-    @Override
-    public boolean deleteById(UUID id) throws SQLException {
-        String sql = "DELETE FROM build_tasks WHERE id = ?";
-        
-        try (Connection conn = connection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            
-            stmt.setObject(1, id);
-            
-            int rowsAffected = stmt.executeUpdate();
-            boolean deleted = rowsAffected > 0;
-            
-            if (deleted) {
-                LOGGER.debug("Deleted task with ID: {}", id);
-            }
-            
-            return deleted;
-        }
-    }
-    
-    @Override
     public List<BuildTask> findByBuildIdOrdered(UUID buildId) throws SQLException {
         String sql = "SELECT " + TASK_COLUMNS + " FROM build_tasks WHERE build_id = ? ORDER BY task_order ASC";
 
@@ -221,66 +118,6 @@ public class PostgreSQLTaskRepository implements TaskRepository {
             tasks.add(mapResultSetToTask(rs));
         }
         return tasks;
-    }
-    
-    @Override
-    public BuildTask addToQueue(UUID buildId, BuildTask task) throws SQLException {
-        // Get the next task order
-        int nextOrder = getNextTaskOrder(buildId);
-        task.setBuildId(buildId);
-        task.setTaskOrder(nextOrder);
-        
-        return create(task);
-    }
-    
-    @Override
-    public void updateTaskQueue(UUID buildId, List<BuildTask> tasks) throws SQLException {
-        Connection conn = connection();
-        boolean ownsTransaction = transactionConnection == null;
-        try {
-            if (ownsTransaction) conn.setAutoCommit(false);
-
-            // Delete existing tasks for this build, then insert in new order,
-            // all on this connection so the whole swap is one transaction
-            deleteByBuildIdWithConnection(conn, buildId);
-
-            for (int i = 0; i < tasks.size(); i++) {
-                BuildTask task = tasks.get(i);
-                task.setBuildId(buildId);
-                task.setTaskOrder(i);
-                createWithConnection(conn, task);
-            }
-
-            if (ownsTransaction) conn.commit();
-            LOGGER.debug("Updated task queue for build: {}", buildId);
-
-        } catch (SQLException | RuntimeException | Error e) {
-            if (ownsTransaction) {
-                try { conn.rollback(); } catch (SQLException rollback) { e.addSuppressed(rollback); }
-            }
-            throw e;
-        } finally {
-            if (ownsTransaction) conn.setAutoCommit(true);
-            conn.close();
-        }
-    }
-    
-    @Override
-    public int getNextTaskOrder(UUID buildId) throws SQLException {
-        String sql = "SELECT COALESCE(MAX(task_order), -1) + 1 FROM build_tasks WHERE build_id = ?";
-        
-        try (Connection conn = connection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            
-            stmt.setObject(1, buildId);
-            
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt(1);
-                }
-                return 0;
-            }
-        }
     }
     
     @Override
@@ -306,27 +143,6 @@ public class PostgreSQLTaskRepository implements TaskRepository {
             try (ResultSet rs = stmt.executeQuery()) {
                 return readTasks(rs);
             }
-        }
-    }
-    
-    @Override
-    public int deleteByBuildId(UUID buildId) throws SQLException {
-        try (Connection conn = connection()) {
-            return deleteByBuildIdWithConnection(conn, buildId);
-        }
-    }
-
-    private int deleteByBuildIdWithConnection(Connection conn, UUID buildId) throws SQLException {
-        String sql = "DELETE FROM build_tasks WHERE build_id = ?";
-
-        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-
-            stmt.setObject(1, buildId);
-
-            int rowsAffected = stmt.executeUpdate();
-            LOGGER.debug("Deleted {} tasks for build: {}", rowsAffected, buildId);
-
-            return rowsAffected;
         }
     }
     

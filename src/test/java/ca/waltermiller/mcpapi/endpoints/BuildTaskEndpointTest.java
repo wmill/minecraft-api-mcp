@@ -24,15 +24,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 
@@ -46,8 +41,6 @@ class BuildTaskEndpointTest {
     @Mock
     private LocationQueryService locationQueryService;
 
-    private TaskExecutor taskExecutor;
-
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private Javalin app;
@@ -55,10 +48,9 @@ class BuildTaskEndpointTest {
 
     @BeforeEach
     void setUp() {
-        taskExecutor = new TaskExecutor(mockServer);
         app = Javalin.create(config -> config.http.defaultContentType = "application/json");
         new BuildTaskEndpoint(app, mockServer, LoggerFactory.getLogger(BuildTaskEndpointTest.class),
-            buildService, locationQueryService, taskExecutor);
+            buildService, locationQueryService);
         app.start(0);
         baseUrl = "http://localhost:" + app.port();
     }
@@ -71,21 +63,6 @@ class BuildTaskEndpointTest {
     }
 
     @Test
-    void createBuildReturnsCreatedJson() throws Exception {
-        Build build = new Build("build", "desc", "minecraft:overworld");
-        build.setId(UUID.randomUUID());
-        when(buildService.createBuild(any(BuildService.CreateBuildRequest.class))).thenReturn(build);
-
-        HttpResponse<String> response = sendJson("POST", "/api/builds",
-            "{\"name\":\"build\",\"description\":\"desc\",\"world\":\"minecraft:overworld\"}");
-
-        assertThat(response.statusCode()).isEqualTo(201);
-        JsonNode json = objectMapper.readTree(response.body());
-        assertThat(json.get("success").asBoolean()).isTrue();
-        assertThat(json.get("build").get("id").asText()).isEqualTo(build.getId().toString());
-    }
-
-    @Test
     void getBuildReturnsBadRequestForInvalidId() throws Exception {
         HttpResponse<String> response = send("GET", "/api/builds/not-a-uuid", null);
 
@@ -94,25 +71,13 @@ class BuildTaskEndpointTest {
     }
 
     @Test
-    void addTaskReturnsBadRequestWhenTaskTypeMissing() throws Exception {
-        HttpResponse<String> response = sendJson("POST", "/api/builds/" + UUID.randomUUID() + "/tasks",
-            "{\"task_data\":{\"x1\":0}}");
-
-        assertThat(response.statusCode()).isEqualTo(400);
-        assertThat(objectMapper.readTree(response.body()).get("error").asText()).contains("Task type is required");
-    }
-
-    @Test
-    void executeBuildReturnsAccepted() throws Exception {
-        UUID buildId = UUID.randomUUID();
-        when(buildService.executeBuild(buildId, null))
-            .thenReturn(CompletableFuture.completedFuture(
-                new BuildService.BuildExecutionResult(buildId, true, 0, 0, List.of(), null)));
-
-        HttpResponse<String> response = send("POST", "/api/builds/" + buildId + "/execute", null);
-
-        assertThat(response.statusCode()).isEqualTo(202);
-        assertThat(objectMapper.readTree(response.body()).get("status").asText()).isEqualTo("accepted");
+    void queueRoutesAreGone() throws Exception {
+        String build = "/api/builds/" + UUID.randomUUID();
+        assertThat(sendJson("POST", "/api/builds", "{\"name\":\"build\"}").statusCode()).isEqualTo(404);
+        for (String action : List.of("tasks", "execute", "replay", "clone", "audit", "translate")) {
+            assertThat(sendJson("POST", build + "/" + action, "{}").statusCode()).as(action).isEqualTo(404);
+        }
+        assertThat(send("GET", build + "/preview", null).statusCode()).isEqualTo(404);
     }
 
     @Test
@@ -122,149 +87,6 @@ class BuildTaskEndpointTest {
 
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(objectMapper.readTree(response.body()).get("error").asText()).contains("Invalid coordinate range");
-    }
-
-    @Test
-    void auditBuildReturnsWarningForOverlappingFill() throws Exception {
-        UUID buildId = UUID.randomUUID();
-        Build build = new Build("build", "desc");
-        build.setId(buildId);
-        BuildTask structure = new BuildTask(buildId, 0, TaskType.PREFAB_DOOR, prefabDoorData(), "door");
-        BuildTask fill = new BuildTask(buildId, 1, TaskType.BLOCK_FILL, fillData(), "fill");
-
-        when(buildService.getBuild(buildId)).thenReturn(Optional.of(build));
-        when(buildService.getTasks(buildId)).thenReturn(new java.util.ArrayList<>(List.of(fill, structure)));
-        when(locationQueryService.queryBuildsByLocation(any(LocationQueryService.LocationQueryRequest.class)))
-            .thenReturn(new LocationQueryService.LocationQueryResult(List.of(), null));
-
-        HttpResponse<String> response = send("POST", "/api/builds/" + buildId + "/audit", null);
-
-        assertThat(response.statusCode()).isEqualTo(200);
-        JsonNode json = objectMapper.readTree(response.body());
-        assertThat(json.get("summary").get("warnings").asInt()).isEqualTo(1);
-    }
-
-    @Test
-    void auditBuildReportsCrossBuildOverlap() throws Exception {
-        UUID buildId = UUID.randomUUID();
-        Build build = new Build("build", "desc");
-        build.setId(buildId);
-        BuildTask door = new BuildTask(buildId, 0, TaskType.PREFAB_DOOR, prefabDoorData(), "door");
-
-        UUID otherBuildId = UUID.randomUUID();
-        Build otherBuild = new Build("NBT: house.nbt", "Auto-recorded NBT structure placement");
-        otherBuild.setId(otherBuildId);
-        otherBuild.setStatus(ca.waltermiller.mcpapi.buildtask.model.BuildStatus.COMPLETED);
-        BuildTask otherTask = new BuildTask(otherBuildId, 0, TaskType.NBT_STRUCTURE,
-            objectMapper.createObjectNode().put("x", 0).put("y", 64).put("z", 0)
-                .put("size_x", 1).put("size_y", 1).put("size_z", 1)
-                .put("filename", "house.nbt").put("rotation", "NONE"),
-            "NBT structure placement");
-
-        when(buildService.getBuild(buildId)).thenReturn(Optional.of(build));
-        when(buildService.getTasks(buildId)).thenReturn(new java.util.ArrayList<>(List.of(door)));
-        when(locationQueryService.queryBuildsByLocation(any(LocationQueryService.LocationQueryRequest.class)))
-            .thenReturn(new LocationQueryService.LocationQueryResult(
-                List.of(new LocationQueryService.BuildLocationResult(otherBuild, List.of(otherTask))), null));
-
-        HttpResponse<String> response = send("POST", "/api/builds/" + buildId + "/audit", null);
-
-        assertThat(response.statusCode()).isEqualTo(200);
-        JsonNode json = objectMapper.readTree(response.body());
-        assertThat(json.get("summary").get("errors").asInt()).isGreaterThan(0);
-        String issuesText = json.get("issues").toString();
-        assertThat(issuesText).contains("cross_build_overlap");
-        assertThat(issuesText).contains(otherBuildId.toString());
-    }
-
-    @Test
-    void translateBuildShiftsTasksAndReturnsTaskCount() throws Exception {
-        UUID buildId = UUID.randomUUID();
-        BuildTask task = new BuildTask(buildId, 0, TaskType.BLOCK_FILL, fillData(), "fill");
-        when(buildService.translateBuild(buildId, 5, 0, -5)).thenReturn(List.of(task));
-
-        HttpResponse<String> response = sendJson("POST", "/api/builds/" + buildId + "/translate",
-            "{\"dx\":5,\"dy\":0,\"dz\":-5}");
-
-        assertThat(response.statusCode()).isEqualTo(200);
-        JsonNode json = objectMapper.readTree(response.body());
-        assertThat(json.get("success").asBoolean()).isTrue();
-        assertThat(json.get("task_count").asInt()).isEqualTo(1);
-    }
-
-    @Test
-    void translateBuildReturnsConflictWhenTaskAlreadyExecuted() throws Exception {
-        UUID buildId = UUID.randomUUID();
-        when(buildService.translateBuild(buildId, 1, 0, 0))
-            .thenThrow(new IllegalStateException("Cannot translate build " + buildId + ": task already executed"));
-
-        HttpResponse<String> response = sendJson("POST", "/api/builds/" + buildId + "/translate",
-            "{\"dx\":1,\"dy\":0,\"dz\":0}");
-
-        assertThat(response.statusCode()).isEqualTo(409);
-        assertThat(objectMapper.readTree(response.body()).get("error").asText()).contains("already executed");
-    }
-
-    @Test
-    void cloneBuildReturnsNewBuildId() throws Exception {
-        UUID sourceId = UUID.randomUUID();
-        UUID newId = UUID.randomUUID();
-        Build newBuild = new Build("build", "desc", "minecraft:overworld");
-        newBuild.setId(newId);
-        when(buildService.cloneBuild(sourceId)).thenReturn(newBuild);
-        when(buildService.getTasks(newId)).thenReturn(List.of(
-            new BuildTask(newId, 0, TaskType.BLOCK_FILL, objectMapper.createObjectNode(), "t1"),
-            new BuildTask(newId, 1, TaskType.BLOCK_FILL, objectMapper.createObjectNode(), "t2")
-        ));
-
-        HttpResponse<String> response = send("POST", "/api/builds/" + sourceId + "/clone", null);
-
-        assertThat(response.statusCode()).isEqualTo(200);
-        JsonNode body = objectMapper.readTree(response.body());
-        assertThat(body.get("success").asBoolean()).isTrue();
-        assertThat(body.get("source_build_id").asText()).isEqualTo(sourceId.toString());
-        assertThat(body.get("new_build_id").asText()).isEqualTo(newId.toString());
-        assertThat(body.get("tasks_cloned").asInt()).isEqualTo(2);
-    }
-
-    @Test
-    void cloneBuildReturns409WhenBuildInProgress() throws Exception {
-        UUID sourceId = UUID.randomUUID();
-        when(buildService.cloneBuild(sourceId))
-            .thenThrow(new IllegalStateException("Cannot clone build that is currently executing: " + sourceId));
-
-        HttpResponse<String> response = send("POST", "/api/builds/" + sourceId + "/clone", null);
-
-        assertThat(response.statusCode()).isEqualTo(409);
-        assertThat(objectMapper.readTree(response.body()).get("error").asText()).contains("currently executing");
-    }
-
-    @Test
-    void previewBuildRejectsInvalidTerrainMargin() throws Exception {
-        UUID buildId = UUID.randomUUID();
-        Build build = new Build("preview", "desc", "minecraft:overworld");
-        build.setId(buildId);
-        when(buildService.getBuild(buildId)).thenReturn(Optional.of(build));
-
-        HttpResponse<String> response = send("GET", "/api/builds/" + buildId + "/preview?terrain_margin=abc", null);
-
-        assertThat(response.statusCode()).isEqualTo(400);
-        assertThat(objectMapper.readTree(response.body())).isEqualTo(objectMapper.valueToTree(
-            Map.of("error", "terrain_margin must be an integer")));
-    }
-
-    @Test
-    void previewBuildRejectsInvalidViewDirection() throws Exception {
-        UUID buildId = UUID.randomUUID();
-        Build build = new Build("preview", "desc", "minecraft:overworld");
-        build.setId(buildId);
-        when(buildService.getBuild(buildId)).thenReturn(Optional.of(build));
-
-        HttpResponse<String> response = send("GET", "/api/builds/" + buildId + "/preview?view_direction=northeast", null);
-
-        assertThat(response.statusCode()).isEqualTo(400);
-        assertThat(objectMapper.readTree(response.body())).isEqualTo(objectMapper.valueToTree(
-            Map.of("error", "view_direction must be one of: south, west, north, east")));
     }
 
     @Test
@@ -320,27 +142,4 @@ class BuildTaskEndpointTest {
         }
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
-
-    private ObjectNode fillData() {
-        ObjectNode fill = objectMapper.createObjectNode();
-        fill.put("x1", 0);
-        fill.put("y1", 64);
-        fill.put("z1", 0);
-        fill.put("x2", 0);
-        fill.put("y2", 64);
-        fill.put("z2", 0);
-        fill.put("block_type", "minecraft:stone");
-        return fill;
-    }
-
-    private ObjectNode prefabDoorData() {
-        ObjectNode node = objectMapper.createObjectNode();
-        node.put("start_x", 0);
-        node.put("start_y", 64);
-        node.put("start_z", 0);
-        node.put("facing", "north");
-        node.put("block_type", "minecraft:oak_door");
-        return node;
-    }
-
 }

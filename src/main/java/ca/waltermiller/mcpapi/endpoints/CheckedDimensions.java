@@ -25,8 +25,4 @@ public final class CheckedDimensions {
         if (end > Integer.MAX_VALUE) throw new IllegalArgumentException("Invalid dimensions: end coordinate overflows");
         return (int) end;
     }
-
-    public static int fill(int x1, int y1, int z1, int x2, int y2, int z2) {
-        return volume(100_000, span(x1, x2), span(y1, y2), span(z1, z2));
-    }
 }

@@ -73,7 +73,7 @@ public final class OperationHttp {
     private static boolean mutation(Context ctx) {
         String path = ctx.path();
         if (ctx.method().name().equals("GET")) return false;
-        if (path.startsWith("/api/world/blocks/")) return path.endsWith("/set") || path.endsWith("/fill");
+        if (path.startsWith("/api/world/blocks/")) return path.endsWith("/set");
         if (path.startsWith("/api/builds/")) return path.endsWith("/undo") || path.endsWith("/redo");
         if (path.equals("/api/world/structure/place") || path.equals("/api/world/terrain/smooth")) {
             if (ctx.isMultipart()) {

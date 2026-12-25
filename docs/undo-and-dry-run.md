@@ -115,11 +115,9 @@ that overlap each other are undone newest first and never conflict with one anot
 redo with the `reverse_order` the undo returns. Conflicts with builds outside the
 group, and lock failures, are only found by the restore itself.
 
-`POST /api/builds/{id}/replay` re-executes queued task builds; it is not redo. Replay and direct
-execution reject NBT placements without changing their status. Already-undone
+Already-undone
 builds whose snapshots were deleted by the old implementation cannot be recovered
 automatically. Existing unconsumed undo snapshots remain compatible.
-Reverted placement records cannot be edited or translated before redo.
 
 Unrecorded edits that happen after the placement, such as players or `set_blocks`,
 are overwritten by undo/redo without warning, but saved in the reverse snapshot.
@@ -217,7 +215,7 @@ uv run python ../scripts/verify_undo_redo.py --snapshot-dir ../build/redo-smoke/
 
 The test uses a rotated 2x2x2 structure at (10,80,10), checks exact blocks and chest
 inventory, edits before undo, repeated and concurrent calls, locks, forced overlap
-restores, replay rejection, and restart persistence. It leaves its result in
+restores, and restart persistence. It leaves its result in
 `verification.json` alongside the disposable world's snapshot directory. It does
 not connect to the main server on port 7070.
 
