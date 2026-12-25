@@ -178,6 +178,22 @@ class BuildServiceTest {
     }
 
     @Test
+    void blockEditsAreUndoableButNotRevisable() throws Exception {
+        when(buildRepository.create(any())).thenAnswer(i -> i.getArgument(0));
+        Build edit = buildService.recordBlockEdit("minecraft:overworld", 1, 64, 2, 3, 1, 4, 2, "minecraft:oak_door");
+        assertThat(edit.getName()).isEqualTo("Block edit: oak_door (2 blocks)");
+        assertThat(edit.getStatus()).isEqualTo(BuildStatus.COMPLETED);
+        ArgumentCaptor<BuildTask> task = ArgumentCaptor.forClass(BuildTask.class);
+        verify(taskRepository).create(task.capture());
+        assertThat(task.getValue().getCoordinates().getMaxZ()).isEqualTo(5);
+
+        when(buildRepository.findById(edit.getId())).thenReturn(Optional.of(edit));
+        when(taskRepository.findByBuildIdOrdered(edit.getId())).thenReturn(List.of(task.getValue()));
+        assertThat(buildService.getNbtPlacement(edit.getId()).orElseThrow().type()).isEqualTo(TaskType.BLOCK_EDIT);
+        assertThrows(IllegalArgumentException.class, () -> buildService.getRevisablePlacement(edit.getId()));
+    }
+
+    @Test
     void onlyCompletedNbtPlacementsAreRevisable() throws Exception {
         Build terrain = completedParent();
         when(buildRepository.findById(terrain.getId())).thenReturn(Optional.of(terrain));

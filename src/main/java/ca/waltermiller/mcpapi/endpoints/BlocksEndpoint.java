@@ -1,7 +1,11 @@
 package ca.waltermiller.mcpapi.endpoints;
 
 import ca.waltermiller.mcpapi.preview.TerrainMapRenderer;
+import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
+import ca.waltermiller.mcpapi.buildtask.service.BuildService;
+import ca.waltermiller.mcpapi.operation.OperationHttp;
+import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import io.javalin.Javalin;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -16,25 +20,36 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.UUID;
 
 public class BlocksEndpoint extends APIEndpoint {
     private static final int WRITE_TIMEOUT_SECONDS = 10;
     private static final int BULK_TIMEOUT_SECONDS = 30;
 
     private final BlocksEndpointCore core;
+    private final SnapshotStore snapshots;
+    private volatile BuildService buildService;
 
     public BlocksEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger) {
-        this(app, server, logger, new AreaLockService());
+        this(app, server, logger, new AreaLockService(), null);
     }
 
-    public BlocksEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks) {
-        this(app, server, logger, new BlocksEndpointCore(server, logger, locks));
+    public BlocksEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks,
+                          SnapshotStore snapshots) {
+        this(app, server, logger, new BlocksEndpointCore(server, logger, locks), snapshots);
     }
 
-    BlocksEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, BlocksEndpointCore core) {
+    BlocksEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, BlocksEndpointCore core,
+                   SnapshotStore snapshots) {
         super(app, server, logger);
         this.core = core;
+        this.snapshots = snapshots;
         init();
+    }
+
+    /** Enables recording block sets as undoable builds. */
+    public void setBuildService(BuildService buildService) {
+        this.buildService = buildService;
     }
 
     private void init() {
@@ -43,14 +58,10 @@ public class BlocksEndpoint extends APIEndpoint {
         // null will be used to indicate blocks that will not be changed.
         app.post("/api/world/blocks/set", ctx -> {
             BlockSetRequest req = ctx.bodyAsClass(BlockSetRequest.class);
-            respond(ctx, core.setBlocks(req, ctx.header(AreaLockService.HEADER)), WRITE_TIMEOUT_SECONDS, "block operation",
-                BlockSetResult::success, BlockSetResult::error,
-                result -> Map.of(
-                    "success", true,
-                    "blocks_set", result.blocksSet(),
-                    "blocks_skipped", result.blocksSkipped(),
-                    "world", result.world()
-                ));
+            var recorded = core.setBlocks(req, ctx.header(AreaLockService.HEADER))
+                .thenApplyAsync(this::record, OperationHttp.persistenceExecutor(ctx));
+            respond(ctx, recorded, WRITE_TIMEOUT_SECONDS, "block operation",
+                r -> r.result().success(), RecordedSet::error, RecordedSet::body);
         });
 
         // get a chunk of blocks, payload will be a JSON object with the chunk coordinates and size to grab
@@ -101,6 +112,62 @@ public class BlocksEndpoint extends APIEndpoint {
                 result -> terrainMapBody(result, new TerrainMapRenderer.Options(
                     req.px_per_block, req.contour_interval, relief, surface)));
         });
+    }
+
+    /** A block set and how it was recorded; {@code reason} (null when undoable) says why undo is unavailable. */
+    private record RecordedSet(BlockSetResult result, String buildId, String reason) implements OperationResult {
+        public boolean success() { return result.success(); }
+        public int failureStatus() { return result.failureStatus(); }
+
+        /** A set that failed part-way still wrote blocks, so its error says how to take them back. */
+        public String error() {
+            return buildId == null || reason != null ? result.error()
+                : result.error() + "; undo_build " + buildId + " restores the blocks already written";
+        }
+
+        Object body() {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("success", true);
+            body.put("blocks_set", result.blocksSet());
+            body.put("blocks_skipped", result.blocksSkipped());
+            body.put("world", result.world());
+            if (buildId != null) body.put("build_id", buildId);
+            body.put("undo_available", reason == null);
+            if (reason != null) body.put("undo_unavailable_reason", reason);
+            return body;
+        }
+    }
+
+    /** Records the edit and saves its snapshots off the server thread; the blocks stay whatever happens here. */
+    private RecordedSet record(BlockSetResult result) {
+        BlockEdit edit = result.edit();
+        if (edit == null) return new RecordedSet(result, null, "nothing_changed");
+        if (snapshots == null) return new RecordedSet(result, null, "snapshots_disabled");
+        BuildService builds = buildService;
+        if (builds == null) return new RecordedSet(result, null, "build_not_recorded");
+        AreaBounds b = edit.bounds();
+        String buildId;
+        try {
+            buildId = builds.recordBlockEdit(edit.world(), b.min_x(), b.min_y(), b.min_z(), b.max_x() - b.min_x() + 1,
+                b.max_y() - b.min_y() + 1, b.max_z() - b.min_z() + 1, edit.blocks(), edit.mainBlock()).getId().toString();
+        } catch (Exception e) {
+            LOGGER.warn("Failed to record block edit in build system: {}", e.getMessage());
+            return new RecordedSet(result, null, "build_not_recorded");
+        }
+        UUID id = UUID.fromString(buildId);
+        try {
+            snapshots.save(id, edit.before());
+        } catch (Exception e) {
+            LOGGER.warn("Failed to write undo snapshot for build {}: {}", buildId, e.getMessage());
+            return new RecordedSet(result, buildId, "snapshot_write_failed");
+        }
+        try {
+            // Lets undo of an earlier build check block by block what it would erase of this edit.
+            snapshots.saveTemplate(id, edit.after());
+        } catch (Exception e) {
+            LOGGER.warn("Failed to save written blocks for build {}: {}", buildId, e.getMessage());
+        }
+        return new RecordedSet(result, buildId, null);
     }
 
     private static Map<String, Object> terrainMapBody(TerrainSampleResult result, TerrainMapRenderer.Options options) {

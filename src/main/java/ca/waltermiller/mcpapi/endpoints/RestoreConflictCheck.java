@@ -46,15 +46,16 @@ final class RestoreConflictCheck {
             restored.put(entry.getKey(), BuiltInRegistries.BLOCK.getKey(entry.getValue().getBlock()).toString());
         }
         return RestoreConflicts.check(bounds, later, pos -> RegionSnapshot.blockId(world, pos),
-            pos -> restored.getOrDefault(pos, "minecraft:air"));
+            // Cells a block edit's snapshot leaves out are not written, so they stay as they are.
+            pos -> restored.containsKey(pos) ? restored.get(pos) : RegionSnapshot.blockId(world, pos));
     }
 
-    /** A later NBT placement's template blocks in world coordinates; null when it has none saved. */
+    /** A later NBT placement's or block edit's template blocks in world coordinates; null when it has none saved. */
     private static Map<BlockPos, String> template(BuildService builds, SnapshotStore snapshots, Build other) {
         if (snapshots == null) return null;
         try {
             var placement = builds.getPlacementRecord(other.getId()).orElse(null);
-            if (placement == null || placement.type() != TaskType.NBT_STRUCTURE) return null;
+            if (placement == null || placement.type() == TaskType.TERRAIN_SMOOTH) return null;
             var template = snapshots.loadTemplate(other.getId()).orElse(null);
             if (template == null) return null;
             var data = new StructurePlaceSettings().setRotation(Rotation.valueOf(placement.rotation()));

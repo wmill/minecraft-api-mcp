@@ -130,6 +130,20 @@ async def test_set_blocks_translates_schema_and_preserves_wrong_lock_error(monke
     assert arguments["blocks"][0][0][1]["blockStates"]["facing"] == "east"
 
 
+async def test_set_blocks_reports_how_to_undo(monkeypatch):
+    body = {"success": True, "blocks_set": 1, "blocks_skipped": 0, "world": "minecraft:overworld",
+            "build_id": "b-1", "undo_available": True}
+    mock_http(monkeypatch, lambda request: httpx.Response(200, json=body))
+    server = MinecraftMCPServer("http://minecraft")
+    arguments = dict(start_x=1, start_y=64, start_z=1, blocks=[[[{"blockName": "minecraft:stone"}]]])
+    async with create_connected_server_and_client_session(server.server) as client:
+        text = (await client.call_tool("set_blocks", arguments)).content[0].text
+        assert 'undo_build(build_id="b-1")' in text
+        body.update(undo_available=False, undo_unavailable_reason="snapshots_disabled")
+        text = (await client.call_tool("set_blocks", arguments)).content[0].text
+        assert "Undo unavailable: snapshots_disabled" in text
+
+
 async def test_multipart_and_restore_forward_token(monkeypatch):
     requests = []
 

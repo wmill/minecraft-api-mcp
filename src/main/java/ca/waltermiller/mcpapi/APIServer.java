@@ -70,7 +70,6 @@ public class APIServer {
 
         // Initialize existing endpoints
         new EntitiesEndpoint(app, server, logger);
-        new BlocksEndpoint(app, server, logger, locks);
         new ca.waltermiller.mcpapi.endpoints.SiteSurveyEndpoint(app, server, locks, surveyOccupancy);
         new ca.waltermiller.mcpapi.endpoints.PlotSearchEndpoint(app, server, locks, surveyOccupancy);
         var accessEndpoint = new ca.waltermiller.mcpapi.endpoints.AccessCheckEndpoint(app, server);
@@ -86,6 +85,7 @@ public class APIServer {
         } catch (IllegalArgumentException e) {
             logger.warn("Undo snapshots disabled: {}", e.getMessage());
         }
+        BlocksEndpoint blocksEndpoint = new BlocksEndpoint(app, server, logger, locks, snapshots);
         NBTStructureEndpoint nbtEndpoint = new NBTStructureEndpoint(app, server, logger, locks, surveyOccupancy, snapshots);
         new PrefabEndpoint(app, server, logger, locks);
         new RainFireEndpoint(app, server, logger, locks);
@@ -93,7 +93,7 @@ public class APIServer {
 
         // Initialize build task management system
         try {
-            initializeBuildTaskSystem(app, server, logger, nbtEndpoint, terrainEndpoint, locks, surveyOccupancy, snapshots,
+            initializeBuildTaskSystem(app, server, logger, blocksEndpoint, nbtEndpoint, terrainEndpoint, locks, surveyOccupancy, snapshots,
                 accessEndpoint, regionEndpoint);
         } catch (SQLException | RuntimeException e) {
             logger.error("Failed to initialize build task system", e);
@@ -105,7 +105,7 @@ public class APIServer {
     }
     
     private static void initializeBuildTaskSystem(Javalin app, MinecraftServer server, org.slf4j.Logger logger,
-                                                   NBTStructureEndpoint nbtEndpoint, TerrainSmoothEndpoint terrainEndpoint,
+                                                   BlocksEndpoint blocksEndpoint, NBTStructureEndpoint nbtEndpoint, TerrainSmoothEndpoint terrainEndpoint,
                                                    AreaLockService locks,
                                                    ca.waltermiller.mcpapi.survey.SurveyOccupancy surveyOccupancy,
                                                    SnapshotStore snapshots,
@@ -132,6 +132,7 @@ public class APIServer {
         LocationQueryService locationQueryService = new LocationQueryService(buildRepository, taskRepository);
         
         // Wire build service into NBT endpoint for spatial record-keeping
+        blocksEndpoint.setBuildService(buildService);
         nbtEndpoint.setBuildService(buildService);
         terrainEndpoint.setBuildService(buildService);
         surveyOccupancy.setBuildRepository(buildRepository);

@@ -1,6 +1,6 @@
 # Recorded Builds
 
-Every NBT placement and terrain smoothing is recorded as a build. Use `build_flow.py` to inspect, undo and redo them; `status --build-id <uuid>` shows one build with its tasks and bounding box. Builds made with the old task queue stay readable but cannot be run again.
+Every NBT placement, terrain smoothing and block set is recorded as a build. Use `build_flow.py` to inspect, undo and redo them; `status --build-id <uuid>` shows one build with its tasks and bounding box. Builds made with the old task queue stay readable but cannot be run again.
 
 Before building, check what is already recorded in the area:
 

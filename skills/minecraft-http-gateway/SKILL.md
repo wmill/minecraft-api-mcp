@@ -53,7 +53,7 @@ For subcommand helpers, put global options before the subcommand: `world_query.p
 
 - Read before writing when coordinates or world state matter. Run `build_flow.py query-location` or `world_query.py survey` before grading or clearing land; another agent's build may be there.
 - Acquire an area lock for multi-step builds. On a lock conflict (HTTP 409) do not relocate or retry without the token; report it.
-- Use Starlark for solid volumes and clears (`carve_region` writes air), and `terrain.py smooth` to level ground. Direct block writes cannot be undone.
+- Use Starlark for solid volumes and clears (`carve_region` writes air), and `terrain.py smooth` to level ground. Block sets are capped at 4,096 cells and undoable; prefabs (doors, stairs, torches...) are not.
 - Dry-run NBT placements (`--dry-run` on `place-nbt`, `starlark.py place`, `schematics.py place`) and check `overwrite.air_carved` / `replaced`: NBT placement writes air cells too.
 - NBT placements are recorded as builds and can be reverted with `build_flow.py undo` (and re-applied with `redo`).
 - Use preview output (`terrain.py map`, `starlark.py image`, `schematics.py image`) when spatial layout matters.

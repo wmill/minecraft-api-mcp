@@ -178,7 +178,8 @@ TOOL_SET_BLOCKS = Tool(
     name="set_blocks",
     description=(
         "Set blocks in the world using a 3D array of block objects with optional block states. Remember to set any non default states needed. "
-        "Meant for small fixes; undo_build does not cover it. To build, fill or clear anything larger, use build_starlark_structure "
+        "Meant for small fixes: at most 4096 cells (x*y*z, nulls included). Returns a build_id for undo_build, which restores only the "
+        "cells written. To build, fill or clear anything larger, use build_starlark_structure "
         "(carve_region clears to air), and smooth_terrain to level ground."
     ),
     inputSchema={
@@ -1160,8 +1161,8 @@ BUILD_IDS_SCHEMA = {
 TOOL_UNDO_BUILD = Tool(
     name="undo_build",
     description=(
-        "Undo an NBT placement (place_nbt_structure, place_schematic, place_starlark_structure) by restoring "
-        "its saved blocks. The build becomes REVERTED; redo_build restores the state just before undo. Entities the "
+        "Undo a recorded change (place_nbt_structure, place_schematic, place_starlark_structure, smooth_terrain, "
+        "set_blocks) by restoring its saved blocks. The build becomes REVERTED; redo_build restores the state just before undo. Entities the "
         "placement spawned are not removed. Fails with undo_conflict when later recorded builds overlap, since "
         "restoring would erase them; pass force=true only when that is intended. "
         "Pass build_ids instead of build_id to undo several builds (e.g. place_many's undo_order, last placed "
@@ -1186,7 +1187,7 @@ TOOL_UNDO_BUILD = Tool(
 TOOL_REDO_BUILD = Tool(
     name="redo_build",
     description=(
-        "Redo an undone NBT placement by restoring the region exactly as it was immediately before undo, "
+        "Redo an undone build by restoring the region exactly as it was immediately before undo, "
         "including edits made before undo. Saves the current region for another undo_build. "
         "Requires a REVERTED build with a redo snapshot; entities are not changed. Later overlapping "
         "builds cause redo_conflict unless force=true. Force does not bypass area locks. "

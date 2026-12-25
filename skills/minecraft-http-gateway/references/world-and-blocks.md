@@ -56,7 +56,7 @@ uv run --project mcp python skills/minecraft-http-gateway/scripts/world_ops.py s
   --x 0 --y 64 --z 0 --block-name minecraft:stone
 ```
 
-Direct writes cannot be undone. Use a Starlark structure for solid volumes, clears or anything multi-step.
+Block sets hold at most 4,096 cells and return a `build_id` for `build_flow.py undo`; the prefab commands cannot be undone. Use a Starlark structure for solid volumes, clears or anything multi-step.
 
 Add `--lock-id <token>` (or set `MINECRAFT_AREA_LOCK_ID`) to every write inside a reserved area.
 

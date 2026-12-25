@@ -31,4 +31,22 @@ class CheckedDimensionsTest {
         assertThat(CheckedDimensions.end(Integer.MAX_VALUE, 1)).isEqualTo(Integer.MAX_VALUE);
         assertThatIllegalArgumentException().isThrownBy(() -> CheckedDimensions.end(Integer.MAX_VALUE, 2));
     }
+
+    @Test void blockSetsAreCappedByTheirEnclosingBox() throws Exception {
+        assertThat(CheckedDimensions.arrayVolume(4096, new Object[16][16][16])).isEqualTo(4096);
+        assertThat(CheckedDimensions.arrayVolume(4096, new Object[0][][])).isZero();
+        // Jagged rows count at their longest, since the snapshot covers the enclosing box.
+        assertThat(CheckedDimensions.arrayVolume(4096, new Object[][][] {{{null}}, {{null, null}, {null}}})).isEqualTo(8);
+        assertThatIllegalArgumentException().isThrownBy(() -> CheckedDimensions.arrayVolume(4096, new Object[17][16][16]))
+            .withMessageContaining("17x16x16").withMessageContaining("4096");
+        assertThatIllegalArgumentException().isThrownBy(() -> CheckedDimensions.arrayVolume(4096, null));
+        assertThatIllegalArgumentException().isThrownBy(() -> CheckedDimensions.arrayVolume(4096, new Object[1][][]));
+
+        // Rejected before the world is looked up.
+        var request = new BlockSetRequest();
+        request.blocks = new BlockData[17][16][16];
+        var result = new BlocksEndpointCore(null, org.slf4j.LoggerFactory.getLogger(getClass())).setBlocks(request).get();
+        assertThat(result.success()).isFalse();
+        assertThat(result.failureStatus()).isEqualTo(400);
+    }
 }

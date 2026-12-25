@@ -60,6 +60,7 @@ location queries, surveys and plot searches. Builds still `IN_PROGRESS` and task
 ## Size limits
 
 Heightmaps are capped at 10,000 points and chunks at 64 blocks per dimension.
+Block sets are capped at 4,096 cells, counting the array's enclosing box.
 Dimensions must be positive and end coordinates must fit signed 32-bit coordinates.
 Subtraction and volume checks cannot wrap; heightmaps accept reversed corners. Invalid
 bounds fail before world access, dispatch, or allocation.

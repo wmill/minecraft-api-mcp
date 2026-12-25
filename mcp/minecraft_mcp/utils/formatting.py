@@ -76,7 +76,7 @@ def _build_name(entry: dict) -> str:
 
 
 def overlap_lines(result: dict) -> list[str]:
-    """Own reservation, other reservations, recorded builds and smoothed terrain from a dry run."""
+    """Own reservation, other reservations, recorded builds, smoothed terrain and block edits from a dry run."""
     lines = []
     own = result.get("own_reservation")
     if own:
@@ -97,6 +97,9 @@ def overlap_lines(result: dict) -> list[str]:
     terrain = builds.get("terrain") or {}
     if terrain.get("total"):
         lines.append(f"Terrain smoothing under it (expected, not counted above): {_listed(terrain, _build_name)}.")
+    edits = builds.get("edits") or {}
+    if edits.get("total"):
+        lines.append(f"set_blocks edits inside it (not counted above): {_listed(edits, _build_name)}.")
     return lines
 
 

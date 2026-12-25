@@ -1,8 +1,8 @@
 package ca.waltermiller.mcpapi.buildtask.model;
 
 /**
- * What a recorded build task wrote. Only NBT_STRUCTURE and TERRAIN_SMOOTH are written now; the
- * others come from the removed task queue (git tag last-build-queue) and must stay so stored
+ * What a recorded build task wrote. Only NBT_STRUCTURE, TERRAIN_SMOOTH and BLOCK_EDIT are written now;
+ * the others come from the removed task queue (git tag last-build-queue) and must stay so stored
  * builds remain readable.
  */
 public enum TaskType {
@@ -15,5 +15,6 @@ public enum TaskType {
     PREFAB_SIGN,
     PREFAB_LADDER,
     NBT_STRUCTURE,  // Auto-recorded by NBTStructureEndpoint
-    TERRAIN_SMOOTH  // Auto-recorded by TerrainSmoothEndpoint
+    TERRAIN_SMOOTH, // Auto-recorded by TerrainSmoothEndpoint
+    BLOCK_EDIT      // Auto-recorded by BlocksEndpoint (set_blocks); snapshots hold only the written cells
 }

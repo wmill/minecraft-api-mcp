@@ -63,6 +63,37 @@ def main() -> None:
     def restore(build_id, redo=False, **kwargs):
         return post(f"/api/builds/{build_id}/{'redo' if redo else 'undo'}", **kwargs)
 
+    def verify_block_edits():
+        line = dict(start_x=20, start_y=90, start_z=20, size_x=5, size_y=1, size_z=1)
+
+        def cells():
+            return [x[0][0]["block_name"].removeprefix("minecraft:")
+                    for x in post("/api/world/blocks/chunk", json=line)["blocks"]]
+
+        def put(*names):
+            return post("/api/world/blocks/set", json={"start_x": 20, "start_y": 90, "start_z": 20, "blocks": [
+                [[name and {"block_name": f"minecraft:{name}"}]] for name in names]})
+
+        put("dirt", "dirt", "dirt", "dirt", "dirt")
+        ends = put("gold_block", None, None, None, "gold_block")
+        assert ends["undo_available"] and ends["blocks_set"] == 2
+        middle = put(None, None, "iron_block")
+        # Undo and redo write only the edit's own cells: the later iron block between them stays.
+        restore(ends["build_id"])
+        assert cells() == ["dirt", "dirt", "iron_block", "dirt", "dirt"]
+        restore(ends["build_id"], True)
+        assert cells() == ["gold_block", "dirt", "iron_block", "dirt", "gold_block"]
+        over = put("stone")
+        conflict = restore(ends["build_id"], expected=409)
+        assert [b["build_id"] for b in conflict["builds"]] == [over["build_id"]], conflict
+        for edit in (over, middle, ends):
+            restore(edit["build_id"])
+        assert cells() == ["dirt"] * 5
+        unchanged = put("dirt")
+        assert unchanged["undo_unavailable_reason"] == "nothing_changed" and "build_id" not in unchanged
+        post("/api/world/blocks/set", expected=400,
+             json={"start_x": 0, "start_y": 90, "start_z": 0, "blocks": [[[None] * 16] * 16] * 17})
+
     if args.resume:
         report = json.loads(report_path.read_text())
         restore(report["build_id"], True, json={"force": True})
@@ -73,6 +104,7 @@ def main() -> None:
         print("Restart: redo and subsequent undo passed")
         return
 
+    verify_block_edits()
     place("minecraft:dirt", "minecraft:apple")
     baseline = blocks()
     placement = place("minecraft:stone", "minecraft:diamond")
@@ -81,7 +113,10 @@ def main() -> None:
     post("/api/world/blocks/set", json={"start_x": 9, "start_y": 80, "start_z": 11,
                                       "blocks": [[[{"block_name": "minecraft:gold_block"}]]]})
     edited = blocks()
-    assert restore(build_id)["redo_available"]
+    force = {"force": True}
+    # The gold block is a later recorded edit, so undoing the structure under it needs force.
+    assert restore(build_id, expected=409)["builds"][0]["erased_blocks"] == 1
+    assert restore(build_id, json=force)["redo_available"]
     assert blocks() == baseline
     redo_file = args.snapshot_dir / f"{build_id}.redo.nbt"
     saved = nbtlib.load(redo_file)
@@ -90,7 +125,7 @@ def main() -> None:
     assert restore(build_id, True)["undo_available"]
     assert blocks() == edited
     restore(build_id, True, expected=409)
-    restore(build_id)
+    restore(build_id, json=force)
     assert blocks() == baseline
     # The second undo captured the actual redone world, including chest contents.
     assert nbtlib.load(redo_file) == saved
@@ -98,14 +133,14 @@ def main() -> None:
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(lambda _: client.post(f"/api/builds/{build_id}/redo"), range(2)))
     assert sorted(response.status_code for response in responses) == [200, 409]
-    restore(build_id)
+    restore(build_id, json=force)
 
     bounds = dict(min_x=9, min_y=80, min_z=10, max_x=10, max_y=81, max_z=11)
     lock = post("/api/area-locks", json={"bounds": bounds, "label": "undo-redo-regression"})["lock_id"]
     try:
         restore(build_id, True, expected=409, json={"force": True})
         restore(build_id, True, headers={"X-Area-Lock-Id": lock})
-        restore(build_id, headers={"X-Area-Lock-Id": lock})
+        restore(build_id, headers={"X-Area-Lock-Id": lock}, json=force)
     finally:
         client.delete(f"/api/area-locks/{lock}").raise_for_status()
 
@@ -129,7 +164,8 @@ def main() -> None:
     report_path.write_text(json.dumps({"build_id": build_id, "redo_blocks": edited,
                                      "seed": 104729, "bounds": bounds, "restart_verified": False}, indent=2))
     print("Passed: rotated placement, edits, air, chest inventory, repeated undo/redo, duplicate/concurrent requests,")
-    print("area locks, overlap conflicts/force, and pending-recovery blocking")
+    print("area locks, overlap conflicts/force, and pending-recovery blocking,")
+    print("block edits (sparse undo/redo, conflicts, size cap)")
     print(f"Build: {build_id}; restart the disposable server and run --resume")
 
 

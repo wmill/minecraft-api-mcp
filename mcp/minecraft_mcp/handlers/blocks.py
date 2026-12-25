@@ -13,7 +13,8 @@ from mcp.types import CallToolResult, ImageContent, TextContent
 from ..client.minecraft_api import MinecraftAPIClient
 from ..utils.formatting import (
     format_success_response,
-    format_error_response
+    format_error_response,
+    undo_hint,
 )
 
 
@@ -46,6 +47,9 @@ async def handle_set_blocks(
         
         if result.get("success"):
             response_text = f"✅ Successfully set {result['blocks_set']} blocks (skipped {result['blocks_skipped']}) in world {result['world']}"
+            hint = undo_hint(result)
+            if hint:
+                response_text += f". {hint}"
             return format_success_response(response_text)
         else:
             return CallToolResult(

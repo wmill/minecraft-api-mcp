@@ -73,14 +73,15 @@ class SurveyOccupancyTest {
         assertThat(SurveyOccupancy.ownReservation(locks, "world", bounds, own).get("covers_footprint")).isEqualTo(false);
     }
 
-    @Test void terrainSmoothingBuildsAreReportedApart() throws Exception {
+    @Test void terrainSmoothingAndBlockEditsAreReportedApart() throws Exception {
         var service = new SurveyOccupancy();
         var builds = mock(BuildRepository.class);
         var tasks = mock(ca.waltermiller.mcpapi.buildtask.repository.TaskRepository.class);
         Build house = new Build("NBT: slk_1.nbt", "", "world");
         Build graded = new Build("Terrain: pad", "", "world");
         Build mixed = new Build("manual", "", "world");
-        when(builds.findByLocationIntersection(eq("world"), any())).thenReturn(java.util.List.of(house, graded, mixed));
+        Build fix = new Build("Block edit: torch (1 block)", "", "world");
+        when(builds.findByLocationIntersection(eq("world"), any())).thenReturn(java.util.List.of(house, graded, mixed, fix));
         java.util.function.BiFunction<Build, TaskType, BuildTask> task = (b, type) -> {
             var t = new BuildTask();
             t.setBuildId(b.getId());
@@ -89,18 +90,20 @@ class SurveyOccupancyTest {
         };
         when(tasks.findByLocationIntersection(eq("world"), any())).thenReturn(java.util.List.of(
             task.apply(house, TaskType.NBT_STRUCTURE), task.apply(graded, TaskType.TERRAIN_SMOOTH),
-            task.apply(mixed, TaskType.TERRAIN_SMOOTH), task.apply(mixed, TaskType.BLOCK_FILL)));
+            task.apply(mixed, TaskType.TERRAIN_SMOOTH), task.apply(mixed, TaskType.BLOCK_FILL),
+            task.apply(fix, TaskType.BLOCK_EDIT)));
         service.setBuildRepository(builds);
         var bounds = new AreaBounds(0, 0, 0, 9, 9, 9);
-        assertThat(service.builds("world", bounds).total()).isEqualTo(3);
+        assertThat(service.builds("world", bounds).total()).isEqualTo(4);
         service.setTaskRepository(tasks);
         var result = service.builds("world", bounds);
         assertThat(result.total()).isEqualTo(2);
         assertThat(result.entries()).extracting(e -> e.get("name")).containsExactlyInAnyOrder("NBT: slk_1.nbt", "manual");
         assertThat(result.terrain().total()).isEqualTo(1);
+        assertThat(result.edits().entries()).extracting(e -> e.get("name")).containsExactly("Block edit: torch (1 block)");
         assertThat(result.terrain().entries().getFirst().get("name")).isEqualTo("Terrain: pad");
         when(tasks.findByLocationIntersection(any(), any())).thenThrow(new SQLException("offline"));
-        assertThat(service.builds("world", bounds).total()).isEqualTo(3);
+        assertThat(service.builds("world", bounds).total()).isEqualTo(4);
     }
 
     @Test void buildFootprintsAreTaskBoxesOfBuildsStillInTheWorld() throws Exception {
