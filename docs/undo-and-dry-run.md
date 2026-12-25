@@ -115,7 +115,7 @@ that overlap each other are undone newest first and never conflict with one anot
 redo with the `reverse_order` the undo returns. Conflicts with builds outside the
 group, and lock failures, are only found by the restore itself.
 
-`replay_build` re-executes queued task builds; it is not redo. Replay and direct
+`POST /api/builds/{id}/replay` re-executes queued task builds; it is not redo. Replay and direct
 execution reject NBT placements without changing their status. Already-undone
 builds whose snapshots were deleted by the old implementation cannot be recovered
 automatically. Existing unconsumed undo snapshots remain compatible.

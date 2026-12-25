@@ -20,14 +20,13 @@ Area locks let multiple MCP conversations build on one Minecraft server. They ar
 
    The response contains `lock_id`, the canonical world, bounds, label, `expires_at`, and `idle_timeout_seconds`. Bounds are inclusive, so these X/Z coordinates reserve 32 by 32 blocks.
 
-3. Pass that `lock_id` as a top-level argument on placement tools and `execute_build`/`replay_build`. For example:
+3. Pass that `lock_id` as a top-level argument on placement tools. For example, for `place_starlark_structure`:
 
    ```json
    {
      "lock_id": "<returned token>",
-     "x1": 100, "y1": 60, "z1": 200,
-     "x2": 110, "y2": 60, "z2": 210,
-     "block_type": "minecraft:stone"
+     "artifact_id": "slk_0123456789abcdef",
+     "x": 100, "y": 60, "z": 200
    }
    ```
 
@@ -44,7 +43,7 @@ The default idle timeout is 900 seconds. Set `AREA_LOCK_IDLE_SECONDS` on the Min
 
 Successful placements and explicit renewals/resizes restart the timer. Reads, previews, compilation, queue edits, status polls, rejected requests, and idle MCP connections do not. There is no automatic heartbeat. An operation already writing keeps its authorization until it finishes.
 
-Queued builds carry the token from execute/replay into each task. Checks happen when a task actually writes, so a reservation acquired or expired after submission is respected. On a lock failure the build stops and becomes `FAILED`: completed tasks remain placed and later tasks remain queued. The failed task's status response includes `lock_error` metadata. After explicitly resolving the reservation, `execute_build` retries failed/pending tasks while skipping completed tasks; `replay_build` resets replayable tasks.
+Queued builds (HTTP only; there are no MCP tools for them) carry the token from execute/replay into each task. Checks happen when a task actually writes, so a reservation acquired or expired after submission is respected. On a lock failure the build stops and becomes `FAILED`: completed tasks remain placed and later tasks remain queued. The failed task's status response includes `lock_error` metadata. After explicitly resolving the reservation, `POST /api/builds/{id}/execute` retries failed/pending tasks while skipping completed tasks; `/replay` resets replayable tasks.
 
 Reservations live in Minecraft server memory and do not require PostgreSQL. MCP disconnects/restarts do not remove them; Minecraft server restarts do. Old tokens fail after expiry or restart, even when the area is now unreserved.
 

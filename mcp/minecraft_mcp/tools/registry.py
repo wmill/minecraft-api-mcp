@@ -35,7 +35,6 @@ TOOL_HANDLERS: dict[str, ToolHandler] = {
     # Block tools
     "set_blocks": blocks.handle_set_blocks,
     "get_blocks_chunk": blocks.handle_get_blocks_chunk,
-    "fill_box": blocks.handle_fill_box,
     "get_heightmap": blocks.handle_get_heightmap,
     "survey_site": survey.handle_survey_site,
     "find_plot": survey.handle_find_plot,
@@ -64,32 +63,13 @@ TOOL_HANDLERS: dict[str, ToolHandler] = {
     "get_coordinate_conventions": system.handle_coordinate_conventions,
     
     # Build management tools
-    "create_build": builds.handle_create_build,
-    "add_build_task": builds.handle_add_build_task,  # Deprecated
-    "add_build_task_single_block_set": builds.handle_add_build_task_single_block_set,
-    "add_build_task_block_set": builds.handle_add_build_task_block_set,
-    "add_build_task_block_fill": builds.handle_add_build_task_block_fill,
-    "add_build_task_prefab_door": builds.handle_add_build_task_prefab_door,
-    "add_build_task_prefab_stairs": builds.handle_add_build_task_prefab_stairs,
-    "add_build_task_prefab_window": builds.handle_add_build_task_prefab_window,
-    "add_build_task_prefab_torch": builds.handle_add_build_task_prefab_torch,
-    "add_build_task_prefab_sign": builds.handle_add_build_task_prefab_sign,
-    "add_build_task_prefab_ladder": builds.handle_add_build_task_prefab_ladder,
-    "execute_build": builds.handle_execute_build,
-    "replay_build": builds.handle_replay_build,
     "undo_build": builds.handle_undo_build,
     "redo_build": builds.handle_redo_build,
     "get_build_source": revisions.handle_get_build_source,
     "verify_build": revisions.handle_verify_build,
     "revise_build": revisions.handle_revise_build,
-    "clone_build": builds.handle_clone_build,
     "query_builds_by_location": builds.handle_query_builds_by_location,
     "get_build_status": builds.handle_get_build_status,
-    "audit_build": builds.handle_audit_build,
-    "translate_build": builds.handle_translate_build,
-    "delete_build_task": builds.handle_delete_build_task,
-    "update_build_task": builds.handle_update_build_task,
-    "preview_build": builds.handle_preview_build,
 
     # Effect tools
     "rain_fire": effects.handle_rain_fire,

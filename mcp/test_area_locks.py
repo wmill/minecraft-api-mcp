@@ -55,13 +55,13 @@ async def test_concurrent_mcp_calls_keep_tokens_isolated_and_surface_conflicts(m
 
     mock_http(monkeypatch, respond)
     server = MinecraftMCPServer("http://minecraft")
-    args = dict(x1=0, y1=60, z1=0, x2=9, y2=80, z2=9, block_type="minecraft:stone")
+    args = dict(start_x=0, start_y=60, start_z=0, blocks=[[[{"blockName": "minecraft:stone"}]]])
     with anyio.fail_after(10):
         async with create_connected_server_and_client_session(server.server) as client:
             results = await asyncio.gather(
-                client.call_tool("fill_box", {**args, "lock_id": "first"}),
-                client.call_tool("fill_box", {**args, "lock_id": "second"}),
-                client.call_tool("fill_box", args),
+                client.call_tool("set_blocks", {**args, "lock_id": "first"}),
+                client.call_tool("set_blocks", {**args, "lock_id": "second"}),
+                client.call_tool("set_blocks", args),
             )
     assert sorted(r.headers.get("X-Area-Lock-Id", "") for r in requests) == ["", "first", "second"]
     assert all("lock_id" not in json.loads(r.content) for r in requests)
@@ -130,7 +130,7 @@ async def test_set_blocks_translates_schema_and_preserves_wrong_lock_error(monke
     assert arguments["blocks"][0][0][1]["blockStates"]["facing"] == "east"
 
 
-async def test_multipart_and_queued_execution_forward_token(monkeypatch):
+async def test_multipart_and_restore_forward_token(monkeypatch):
     requests = []
 
     def respond(request):
@@ -140,11 +140,11 @@ async def test_multipart_and_queued_execution_forward_token(monkeypatch):
     mock_http(monkeypatch, respond)
     client = MinecraftAPIClient("http://minecraft").with_area_lock("owner")
     await client.place_nbt_structure_bytes(b"nbt", "house.nbt", 1, 60, 2)
-    await client.execute_build("build")
-    await client.replay_build("build")
+    await client.undo_build("build")
+    await client.redo_build("build")
     assert all(r.headers["X-Area-Lock-Id"] == "owner" for r in requests)
     assert requests[0].headers["content-type"].startswith("multipart/form-data")
-    assert [r.url.path for r in requests[1:]] == ["/api/builds/build/execute", "/api/builds/build/replay"]
+    assert [r.url.path for r in requests[1:]] == ["/api/builds/build/undo", "/api/builds/build/redo"]
 
 
 async def test_staged_multipart_sends_stage_files_in_order(monkeypatch):

@@ -49,7 +49,7 @@ uv run minecraft-feedback export --since 2026-12-01
   - `blocks.py` - Block manipulation tools
   - `messages.py` - Messaging tools
   - `prefabs.py` - Prefab placement tools
-  - `builds.py` - Build task management tools (create builds, add tasks, execute, replay, audit, undo/redo, clone, translate, preview, query by location, get status)
+  - `builds.py` - Recorded builds: `undo_build`/`redo_build`, `query_builds_by_location`, `get_build_status`. The task queue tools were removed in favour of Starlark (git tag `last-build-queue`)
   - `system.py` - System tools (connection test, teleport, coordinate conventions)
   - `effects.py` - One-shot area effects (`rain_fire`)
   - `area_locks.py` - `acquire_area_lock`, `update_area_lock`, `release_area_lock`, `list_area_locks`
