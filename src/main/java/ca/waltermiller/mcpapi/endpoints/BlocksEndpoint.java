@@ -69,21 +69,6 @@ public class BlocksEndpoint extends APIEndpoint {
                 ));
         });
 
-        // Fill a box/cuboid with a specific block type between two coordinates
-        app.post("/api/world/blocks/fill", ctx -> {
-            FillBoxRequest req = ctx.bodyAsClass(FillBoxRequest.class);
-            respond(ctx, core.fillBox(req, ctx.header(AreaLockService.HEADER)), BULK_TIMEOUT_SECONDS, "box fill operation",
-                FillResult::success, FillResult::error,
-                result -> Map.of(
-                    "success", true,
-                    "blocks_set", result.blocksSet(),
-                    "blocks_failed", result.blocksFailed(),
-                    "total_blocks", result.totalBlocks(),
-                    "world", result.world(),
-                    "box_bounds", result.boxBounds()
-                ));
-        });
-
         // Get heightmap/topography for a rectangular area
         app.post("/api/world/blocks/heightmap", ctx -> {
             HeightmapRequest req = ctx.bodyAsClass(HeightmapRequest.class);
@@ -232,14 +217,6 @@ class ChunkRequest {
     public int size_x;
     public int size_y;
     public int size_z;
-}
-
-class FillBoxRequest {
-    public String world; // optional, defaults to overworld
-    public int x1, y1, z1; // first corner coordinate
-    public int x2, y2, z2; // second corner coordinate
-    public String block_type; // block identifier (e.g., "minecraft:stone")
-    public boolean notify_neighbors; // optional, defaults to false
 }
 
 class HeightmapRequest {

@@ -57,7 +57,7 @@ class BuildUndoEndpointTest {
         SnapshotStore store = snapshotsEnabled ? new SnapshotStore(dir, 1_000) : null;
         app = Javalin.create(config -> config.http.defaultContentType = "application/json");
         new BuildTaskEndpoint(app, server, LoggerFactory.getLogger(BuildUndoEndpointTest.class), buildService,
-            locationQueryService, new TaskExecutor(server), new AreaLockService(), store);
+            locationQueryService, new AreaLockService(), store);
         app.start(0);
         return store;
     }

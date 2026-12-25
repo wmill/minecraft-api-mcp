@@ -1,6 +1,6 @@
 ---
 name: minecraft-http-gateway
-description: Use this skill when an LLM client needs to inspect or modify this Minecraft server through the repo's HTTP API and bundled helper scripts, without relying on MCP tools. Covers world reads, site surveys, terrain maps and smoothing, area locks and markers, queued builds with undo/redo, NBT placement with dry runs, Starlark build scripts, and the schematic catalog.
+description: Use this skill when an LLM client needs to inspect or modify this Minecraft server through the repo's HTTP API and bundled helper scripts, without relying on MCP tools. Covers world reads, site surveys, terrain maps and smoothing, area locks and markers, NBT placement with dry runs, undo/redo of recorded builds, Starlark build scripts, and the schematic catalog.
 ---
 
 # Minecraft HTTP Gateway
@@ -13,9 +13,9 @@ The server interface is `http://localhost:7070` by default. Two optional service
 
 1. Inspect the current world or build state first (`world_query.py survey`, `build_flow.py query-location`).
 2. Reserve the area with `area_lock.py acquire` when building somewhere non-trivial, and pass the token to every write.
-3. Prefer queued build tasks or NBT structures for mutations, especially multi-block or destructive changes.
-4. Preview, audit, or dry-run before executing.
-5. Execute the change.
+3. Write anything larger than a small fix as a Starlark structure (`starlark.py`) or place a schematic; both can be undone.
+4. Preview and dry-run before placing.
+5. Place it.
 6. Verify with a read call after writes, then release the lock.
 
 Direct world writes are acceptable for small, simple actions after inspection.
@@ -39,9 +39,9 @@ For subcommand helpers, put global options before the subcommand: `world_query.p
 - `scripts/area_lock.py`
   Use to reserve a cuboid before building: `acquire`, `list`, `renew` (optionally resize), `release`.
 - `scripts/build_flow.py`
-  Use for build-system workflows: create/status/tasks, add common task types, reorder/update/delete, preview, audit, execute, replay, clone, translate, undo/redo, and query-location.
+  Use for recorded builds: `status`, `undo`, `redo`, and `query-location`.
 - `scripts/world_ops.py`
-  Use for small direct operations: block fill/set, prefab placement, entity spawn, messages, teleport, rain-fire, temporary area markers (`mark-area`, `remove-marker`), and NBT structure placement (with `--dry-run`).
+  Use for small direct operations: setting a few blocks, prefab placement, entity spawn, messages, teleport, rain-fire, temporary area markers (`mark-area`, `remove-marker`), and NBT structure placement (with `--dry-run`).
 - `scripts/starlark.py`
   Use to write builds as Starlark scripts: docs, examples, build (compile to NBT), preview images (including cutaways, sections and floor plans), the shared script library (search/get/source/save), and place.
 - `scripts/schematics.py`
@@ -53,11 +53,10 @@ For subcommand helpers, put global options before the subcommand: `world_query.p
 
 - Read before writing when coordinates or world state matter. Run `build_flow.py query-location` or `world_query.py survey` before grading or clearing land; another agent's build may be there.
 - Acquire an area lock for multi-step builds. On a lock conflict (HTTP 409) do not relocate or retry without the token; report it.
-- Use build queues for large fills, `minecraft:air` clears, and multi-step builds.
-- Run `build_flow.py audit` before executing non-trivial queued builds.
+- Use Starlark for solid volumes and clears (`carve_region` writes air), and `terrain.py smooth` to level ground. Direct block writes cannot be undone.
 - Dry-run NBT placements (`--dry-run` on `place-nbt`, `starlark.py place`, `schematics.py place`) and check `overwrite.air_carved` / `replaced`: NBT placement writes air cells too.
 - NBT placements are recorded as builds and can be reverted with `build_flow.py undo` (and re-applied with `redo`).
-- Use preview output (`build_flow.py preview`, `terrain.py map`, `starlark.py image`, `schematics.py image`) when spatial layout matters.
+- Use preview output (`terrain.py map`, `starlark.py image`, `schematics.py image`) when spatial layout matters.
 - Dry-run `terrain.py smooth` and look at the change map before applying it; smoothing also clears vegetation.
 - Verify direct writes with `world_query.py chunk` or another relevant read call.
 
@@ -66,7 +65,7 @@ For subcommand helpers, put global options before the subcommand: `world_query.p
 - For endpoint conventions, defaults, locks and error codes, read `references/core.md`.
 - For inspection, survey and direct write flows, read `references/world-and-blocks.md`.
 - For terrain smoothing and blended build pads, read `references/terrain.md`.
-- For build queue and undo/redo flows, read `references/builds.md`.
+- For recorded builds and undo/redo, read `references/builds.md`.
 - For Starlark scripts and schematics, read `references/structures.md`.
 - For raw fallback payload examples, read `references/payload-patterns.md`.
 - Full contracts: `docs/openapi-minecraft.yaml`, `docs/openapi-starlark.yaml`, `docs/openapi-schematics.yaml`; feature notes in `docs/area-locks.md`, `docs/site-survey.md`, `docs/terrain-smoothing.md`, `docs/undo-and-dry-run.md`.

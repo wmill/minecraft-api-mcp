@@ -87,8 +87,6 @@ def main() -> None:
     saved = nbtlib.load(redo_file)
     assert any(str(entry.get("nbt", {}).get("Items", "")).find("minecraft:diamond") >= 0 for entry in saved["blocks"])
     restore(build_id, expected=409)
-    for action in ("replay", "execute"):
-        post(f"/api/builds/{build_id}/{action}", expected=409)
     assert restore(build_id, True)["undo_available"]
     assert blocks() == edited
     restore(build_id, True, expected=409)
@@ -131,7 +129,7 @@ def main() -> None:
     report_path.write_text(json.dumps({"build_id": build_id, "redo_blocks": edited,
                                      "seed": 104729, "bounds": bounds, "restart_verified": False}, indent=2))
     print("Passed: rotated placement, edits, air, chest inventory, repeated undo/redo, duplicate/concurrent requests,")
-    print("replay/execute rejection, area locks, overlap conflicts/force, and pending-recovery blocking")
+    print("area locks, overlap conflicts/force, and pending-recovery blocking")
     print(f"Build: {build_id}; restart the disposable server and run --resume")
 
 

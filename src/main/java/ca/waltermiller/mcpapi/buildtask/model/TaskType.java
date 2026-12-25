@@ -1,18 +1,19 @@
 package ca.waltermiller.mcpapi.buildtask.model;
 
 /**
- * Represents the different types of build tasks that can be executed.
- * Each type corresponds to specific endpoint functionality.
+ * What a recorded build task wrote. Only NBT_STRUCTURE and TERRAIN_SMOOTH are written now; the
+ * others come from the removed task queue (git tag last-build-queue) and must stay so stored
+ * builds remain readable.
  */
 public enum TaskType {
-    BLOCK_SET,      // Uses BlocksEndpoint.setBlocks
-    BLOCK_FILL,     // Uses BlocksEndpoint.fillBox
-    PREFAB_DOOR,    // Uses PrefabEndpoint.door
-    PREFAB_STAIRS,  // Uses PrefabEndpoint.stairs
-    PREFAB_WINDOW,  // Uses PrefabEndpoint.windowPane
-    PREFAB_TORCH,   // Uses PrefabEndpoint.torch
-    PREFAB_SIGN,    // Uses PrefabEndpoint.sign
-    PREFAB_LADDER,  // Uses PrefabEndpoint.ladder
-    NBT_STRUCTURE,
-    TERRAIN_SMOOTH  // Auto-recorded by TerrainSmoothEndpoint; undoable, not replayable
+    BLOCK_SET,
+    BLOCK_FILL,
+    PREFAB_DOOR,
+    PREFAB_STAIRS,
+    PREFAB_WINDOW,
+    PREFAB_TORCH,
+    PREFAB_SIGN,
+    PREFAB_LADDER,
+    NBT_STRUCTURE,  // Auto-recorded by NBTStructureEndpoint
+    TERRAIN_SMOOTH  // Auto-recorded by TerrainSmoothEndpoint
 }

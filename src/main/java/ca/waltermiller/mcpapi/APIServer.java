@@ -17,7 +17,6 @@ import ca.waltermiller.mcpapi.endpoints.PlayerTeleportEndpoint;
 import ca.waltermiller.mcpapi.endpoints.PlayersEndpoint;
 import ca.waltermiller.mcpapi.endpoints.PrefabEndpoint;
 import ca.waltermiller.mcpapi.endpoints.RainFireEndpoint;
-import ca.waltermiller.mcpapi.endpoints.TaskExecutor;
 import ca.waltermiller.mcpapi.endpoints.TerrainSmoothEndpoint;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.endpoints.AreaLockEndpoint;
@@ -36,7 +35,6 @@ public class APIServer {
     public static org.slf4j.Logger logger;
     public static ca.waltermiller.mcpapi.marker.AreaMarkerService markers;
     public static ca.waltermiller.mcpapi.operation.OperationRegistry operations;
-    private static BuildService buildService;
     private static java.util.concurrent.CompletableFuture<Void> stopping = java.util.concurrent.CompletableFuture.completedFuture(null);
 
     public static synchronized void start(MinecraftServer server, org.slf4j.Logger logger) {
@@ -101,7 +99,6 @@ public class APIServer {
             logger.error("Failed to initialize build task system", e);
             // Continue without build task system if database is not available
             logger.warn("Build task management endpoints will not be available");
-            if (buildService != null) { buildService.shutdown(); buildService = null; }
             DatabaseManager.getInstance().shutdown();
         }
         app.start(port);
@@ -129,13 +126,9 @@ public class APIServer {
         BuildRepository buildRepository = new PostgreSQLBuildRepository(databaseManager.getDatabaseConfig());
         TaskRepository taskRepository = new PostgreSQLTaskRepository(databaseManager.getDatabaseConfig());
         
-        // Create task executor
-        TaskExecutor taskExecutor = new TaskExecutor(server, locks);
-        
         // Create services
-        buildService = new BuildService(buildRepository, taskRepository,
-            new ca.waltermiller.mcpapi.buildtask.repository.PostgreSQLBuildSourceRepository(databaseManager.getDatabaseConfig()),
-            taskExecutor);
+        BuildService buildService = new BuildService(buildRepository, taskRepository,
+            new ca.waltermiller.mcpapi.buildtask.repository.PostgreSQLBuildSourceRepository(databaseManager.getDatabaseConfig()));
         LocationQueryService locationQueryService = new LocationQueryService(buildRepository, taskRepository);
         
         // Wire build service into NBT endpoint for spatial record-keeping
@@ -161,7 +154,7 @@ public class APIServer {
         regionEndpoint.setBuildLookup(buildLookup);
 
         // Create and register build task endpoint
-        new BuildTaskEndpoint(app, server, logger, buildService, locationQueryService, taskExecutor,
+        new BuildTaskEndpoint(app, server, logger, buildService, locationQueryService,
             locks, snapshots);
 
         logger.info("Build task management system initialized successfully");
@@ -172,12 +165,9 @@ public class APIServer {
         if (app == null && operations == null) return;
         if (operations != null) operations.closeAdmission();
         Javalin http = app;
-        BuildService builds = buildService;
         var registry = operations;
         var log = logger;
         app = null;
-        buildService = null;
-        if (builds != null) builds.shutdown();
         if (markers != null) { markers.clear(); markers = null; }
         minecraftServer = null;
         logger = null;
@@ -189,7 +179,6 @@ public class APIServer {
                 if (registry != null) registry.close();
                 long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
                 boolean settled = true;
-                if (builds != null) settled &= builds.awaitTermination(deadline);
                 if (registry != null) settled &= registry.workers.awaitTermination(Math.max(0, deadline - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS);
                 if (!settled && log != null) log.warn("API shutdown left unresolved background work after ten seconds");
             } catch (Exception failure) {

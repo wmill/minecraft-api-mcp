@@ -18,8 +18,8 @@ Most endpoints extend the `APIEndpoint` base class; the area lock, area marker, 
 
 **Shared helpers:**
 - `WorldResolver.resolveWorldKey(String)` - single place that maps world identifier strings to registry keys (null/blank → overworld, malformed → null; callers treat null as "unknown world" and return 400)
-- `OperationResult` - common `success()`/`error()`/`failureStatus()` interface implemented by all core result records, used by `TaskExecutor`'s generic dispatch helpers
-- `CheckedDimensions` - overflow-safe span/volume/end checks run before world access or allocation (fill cap 100,000 blocks, heightmap 10,000 points, chunk 64 per dimension)
+- `OperationResult` - common `success()`/`error()`/`failureStatus()` interface implemented by all core result records, used by `APIEndpoint.respond` and `GuardedPlacement`
+- `CheckedDimensions` - overflow-safe span/volume/end checks run before world access or allocation (heightmap 10,000 points, chunk 64 per dimension)
 - `PlacementBounds` - conservative bounds of a direct write (including stair clearance and rotated NBT) used for area-lock checks
 - `GuardedPlacement` - submits a placement to the server thread through `AreaLockService.execute()` so the lock check and the write happen together
 - `StructurePlacementEffect` - small smoke-particle burst emitted after NBT placement/restore
@@ -39,13 +39,12 @@ Most endpoints extend the `APIEndpoint` base class; the area lock, area marker, 
 - `PlotSearchEndpoint` - Read-only plot search (`POST /api/world/blocks/plots`, MCP `find_plot`): samples a search area of up to 65,536 columns (loaded chunks only, unloaded skipped and counted), avoids recorded builds' task boxes and reservations (plus `clearance`; own `lock_id` is free), and returns non-overlapping plots ranked by earthwork per column with walking Y and placement x/y/z/rotation (logic in `survey/PlotFinder`)
 - `AccessCheckEndpoint` - Read-only path check (`POST /api/world/access/check`, MCP `check_access`): start → named targets (optional `via` doorway) and an optional reachability map (`build_id` or cuboid) with per-level reachable counts and unreached indoor/outdoor groups; `player` profile is our own movement search, `villager` runs vanilla `PathFinder` with an unspawned villager (no ladders). `build_id` bounds come from a `BuildLookup` set in `APIServer.initializeBuildTaskSystem` (logic in `access/`)
 - `RegionCaptureEndpoint` - Read-only capture of a world cuboid or a recorded build plus margin as gzipped structure NBT (`GET /api/world/region/nbt`, untracked, never lock-checked); loaded chunks only (409 `chunks_not_loaded`), capped at `REGION_RENDER_MAX_VOLUME` (default 1,000,000). Parsing/bounds in pure `RegionCaptureRequest`; build bounds come from the same `BuildLookup` as `AccessCheckEndpoint`. `POST /api/world/region/composite` (multipart `nbt_file` + placement x/y/z/rotation) returns the site of a proposed NBT placement with the structure overlaid as placement would write it (`snapshot/StructureComposite`), headers add `X-Proposed-Bounds`; also read-only and outside `OperationHttp.mutation()`. Without an explicit `above`, both build_id and composite regions raise their top to the highest block in their columns (up to 32 more, within the volume cap) so neighbouring roofs aren't clipped. Used by MCP `render_region` (see `docs/world-render.md`)
-- `BuildTaskEndpoint` - Build task management REST routes (one `registerX()` method per route) with database persistence; includes audit, replay, undo/redo, clone, translate, preview, and location query routes
-- `TaskExecutor` - Executes queued build tasks on the Minecraft server thread; generic `executeAsync`/`dispatch` helpers parse task data and route it to the endpoint cores
+- `BuildTaskEndpoint` - Routes over recorded builds: get, source, verify, undo/redo and location query
 
 #### Edit Operations
 **Location**: `src/main/java/ca/waltermiller/mcpapi/operation/`
 
-Every world edit (blocks set/fill, prefabs, NBT placement, terrain smoothing, entity spawn, rain fire, teleport, messages, markers, area locks, undo/redo) is registered as an operation before dispatch, so the edit's lifetime is independent of the HTTP wait. Dry runs and reads are not tracked.
+Every world edit (block sets, prefabs, NBT placement, terrain smoothing, entity spawn, rain fire, teleport, messages, markers, area locks, undo/redo) is registered as an operation before dispatch, so the edit's lifetime is independent of the HTTP wait. Dry runs and reads are not tracked.
 - `OperationRegistry` - process-local records (`queued`/`running`/`succeeded`/`failed`/`cancelled`), max 10,000, terminal records kept 1 hour; `Idempotency-Key` digests map retries to the same operation (a different payload gives 409); `closeAdmission()` cancels callbacks that haven't started; 4 `workers` threads for background phases and persistence
 - `OperationHttp` - Javalin `beforeMatched`/`after` hooks that decide what is a mutation (`mutation()`), fingerprint the canonical JSON or multipart payload plus `X-Area-Lock-Id`, and set `X-Operation-Id`; `respond()` returns the usual status if the edit finishes in the endpoint's wait window, otherwise 202 with `Location: /api/operations/{id}`; `GET /api/operations/{id}` redacts `lock_id`/tokens unless the poller sends the operation's `Idempotency-Key`; `dispatch()` replaces `server.execute()` so shutdown can cancel unstarted callbacks; `background()` runs multi-phase edits (terrain smoothing) off the HTTP thread
 See `docs/operations-and-queues.md`.
@@ -53,7 +52,7 @@ See `docs/operations-and-queues.md`.
 #### Preview Rendering
 **Location**: `src/main/java/ca/waltermiller/mcpapi/preview/`
 
-Isometric PNG preview of builds (`preview_build`): `BlockSink` abstraction (`WorldBlockSink` writes to the world, `RecordingBlockSink` records for dry runs), `BlockGrid` sparse voxel container, `IsoRenderer` (scale bounds `MIN_SCALE`/`MAX_SCALE`), `Palette`, `LightFixture` (torches and lanterns drawn as small glowing boxes; geometry and colours kept in step with the Starlark service's `render.light_fixtures`).
+`BlockSink` is where the block and prefab cores write: `WorldBlockSink` writes to the world, and the test-only `RecordingBlockSink` captures writes for assertions. Isometric previews are rendered by the Starlark service (`render_region`, `get_starlark_preview`).
 
 Top-down terrain maps for LLM site reading (`POST /api/world/blocks/heightmap/map`, MCP `map_terrain`): `TerrainMapRenderer` draws a greyscale relief map (lighter = higher, half-strength NW hillshade, labelled contours with auto interval, spot heights at grid-cell centres, water tinted) and a surface-material map, both north up with world-coordinate grid labels; `SurfaceCategory` buckets top-block ids into ~10 fixed colours (anything not recognisably natural is `BUILT`; the renderer's `splitBuilt` relabels built columns within 1 block of the median nearby natural ground as `PAVING`, so plazas and roads read apart from buildings). Heights are read from text labels rather than brightness because vision models can't judge absolute grey levels. Text needs fonts in the JVM (the Docker image installs `fontconfig fonts-dejavu-core`); without them the maps render unlabelled and the response sets `labels: false`.
 
@@ -75,12 +74,12 @@ Top-down terrain maps for LLM site reading (`POST /api/world/blocks/heightmap/ma
 
 `SnapshotStore` also keeps `{id}.template.nbt` (placed structure) and, for revisions, `{id}.base.nbt` (terrain after clearing the replaced build, so revising a revision does not restore its parent). `GET /api/builds/{id}/source` returns provenance, lineage and stored snapshots; `GET /api/builds/{id}/verify` compares the template with the world.
 
-`POST /api/builds/{id}/undo` restores the pre-placement snapshot (build becomes `REVERTED`) and saves the current region so `POST /api/builds/{id}/redo` can put it back (build becomes `COMPLETED` again). Undo and redo alternate; a duplicate returns 409, and later unreverted builds that would lose standing blocks (checked per block against their saved templates) return 409 `undo_conflict`/`redo_conflict` unless `force`. `replay_build` is not redo. See `docs/undo-and-dry-run.md`.
+`POST /api/builds/{id}/undo` restores the pre-placement snapshot (build becomes `REVERTED`) and saves the current region so `POST /api/builds/{id}/redo` can put it back (build becomes `COMPLETED` again). Undo and redo alternate; a duplicate returns 409, and later unreverted builds that would lose standing blocks (checked per block against their saved templates) return 409 `undo_conflict`/`redo_conflict` unless `force`. See `docs/undo-and-dry-run.md`.
 
 #### Area Locks
 **Location**: `src/main/java/ca/waltermiller/mcpapi/arealock/`
 
-`AreaLockService` holds reservations in server memory (no PostgreSQL; lost on server restart) with an idle timeout of `AREA_LOCK_IDLE_SECONDS` (default 900), renewed by successful placements and explicit `PATCH`. `AreaBounds` is the inclusive cuboid. Writes overlapping a reservation need its token in the `X-Area-Lock-Id` header (MCP: top-level `lock_id` on the tools in `tools/area_locks.py` `LOCK_WRITE_TOOLS`), and a token-bearing write must fit inside its cuboid. Queued build tasks are checked when each task writes; a lock failure stops the build as `FAILED`. 409 error codes: `area_locked`, `outside_area_lock`, `invalid_area_lock`. See `docs/area-locks.md`.
+`AreaLockService` holds reservations in server memory (no PostgreSQL; lost on server restart) with an idle timeout of `AREA_LOCK_IDLE_SECONDS` (default 900), renewed by successful placements and explicit `PATCH`. `AreaBounds` is the inclusive cuboid. Writes overlapping a reservation need its token in the `X-Area-Lock-Id` header (MCP: top-level `lock_id` on the tools in `tools/area_locks.py` `LOCK_WRITE_TOOLS`), and a token-bearing write must fit inside its cuboid. 409 error codes: `area_locked`, `outside_area_lock`, `invalid_area_lock`. See `docs/area-locks.md`.
 
 #### Site Survey
 **Location**: `src/main/java/ca/waltermiller/mcpapi/survey/`
@@ -95,31 +94,21 @@ Top-down terrain maps for LLM site reading (`POST /api/world/blocks/heightmap/ma
 #### Build Task System
 **Location**: `src/main/java/ca/waltermiller/mcpapi/buildtask/`
 
-A comprehensive system for queuing, persisting, and executing complex build operations:
+Records completed placements as builds with one task each, for undo/redo, revisions, verification, surveys and location queries. The task queue that once executed builds was removed in favour of Starlark (git tag `last-build-queue`); its rows stay readable.
 
-**Architecture Pattern**: Repository-Service-Executor
-- **Repositories** (`repository/`): PostgreSQL data access with implementations for Build, Task, and BuildSource entities. `BuildTransaction` locks the build row (`SELECT ... FOR UPDATE`) and hands both repositories one connection, so queue edits (append, insert, delete, reorder, update, translate) and execute/replay claims are atomic. `InterruptedExecutions` is the startup sweep for builds/tasks left mid-execution
-- **Services** (`service/`): Business logic for task validation, location queries, and build orchestration
-- **Models** (`model/`): Data classes (Build incl. `parentBuildId`, BuildTask, BoundingBox, TaskType, TaskStatus, BuildStatus incl. `REVERTED`/`SUPERSEDED` (`removedFromWorld()`), BuildSource (placement provenance)) plus `TaskDataTranslator`, which shifts task_data coordinates for `translate`
+- **Repositories** (`repository/`): PostgreSQL data access with implementations for Build, Task, and BuildSource entities. `BuildTransaction` locks the build row (`SELECT ... FOR UPDATE`) and hands both repositories one connection, so recording a placement and changing build status are atomic. `InterruptedExecutions` is the startup sweep that fails builds/tasks an older server left mid-execution
+- **Services** (`service/`): Placement recording and build status changes (`BuildService`), build names, and location queries
+- **Models** (`model/`): Data classes (Build incl. `parentBuildId`, BuildTask, BoundingBox, TaskType, TaskStatus, BuildStatus incl. `REVERTED`/`SUPERSEDED` (`removedFromWorld()`), BuildSource (placement provenance))
 
 **Task Types:**
-- `BLOCK_SET` - Place a 3D array of blocks
-- `BLOCK_FILL` - Fill a rectangular region with a single block type
-- `PREFAB_DOOR` - Place doors with proper orientation and hinge configuration
-- `PREFAB_STAIRS` - Build staircases with optional support filling
-- `PREFAB_WINDOW` - Place window panes in walls
-- `PREFAB_TORCH` - Place torches (wall or floor) with proper facing
-- `PREFAB_SIGN` - Place signs with text content
-- `PREFAB_LADDER` - Place vertical ladders with auto-facing
-- `NBT_STRUCTURE` / `TERRAIN_SMOOTH` - Auto-recorded direct writes (NBT placement, terrain smoothing); snapshot-restorable via undo/redo, never executed, replayed or cloned
+- `BLOCK_SET`, `BLOCK_FILL`, `PREFAB_*` - Written only by the removed queue. Keep the enum values and the `BoundingBox.fromTaskData` parsing: existing rows still count in surveys, `find_plot` and location queries
+- `NBT_STRUCTURE` / `TERRAIN_SMOOTH` - Auto-recorded direct writes (NBT placement, terrain smoothing); snapshot-restorable via undo/redo
 
 **Database Schema:**
 - `builds` table: Build metadata (id, name, description, world, status, timestamps, `parent_build_id` for revisions)
 - `build_sources` table: placement provenance, one row per build (kind, artifact_id, schematic_id, source TEXT, entry, props, root_size, y_offset, target, details)
 - `build_tasks` table: Individual tasks (id, build_id, task_order, task_type, status, task_data JSONB, description, executed_at)
 - Legacy minecart rail data (`RAIL_*` tasks, `rail_planning_jobs`) is deleted on startup by `DatabaseSchema.removeLegacyRailData`; the removed feature is preserved at git tag `last-minecart-railways`
-
-**Queue and execution rules:** `task_order` is zero-based; any queue edit normalizes it to `0..N-1` (legacy 1-based rows are left alone until then), keeping task IDs, payloads, statuses, errors and timestamps. Reorder must list every existing task ID exactly once. Execute/replay claim the build (`IN_PROGRESS`) in one transaction before returning 202, so a second claim returns 409. While a build is `IN_PROGRESS`, `COMPLETED` or `REVERTED`, queue edits are rejected. Tasks run as an async chain (each persisted `EXECUTING` before it's scheduled, and its final status after it actually finishes); the HTTP deadline never fails a running task.
 
 #### Database Layer
 **Location**: `src/main/java/ca/waltermiller/mcpapi/database/`

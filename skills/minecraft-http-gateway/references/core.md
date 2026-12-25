@@ -28,9 +28,9 @@ Compose does not publish API port 7070 to the host. Use a reachable gateway URL 
 
 1. Read current state with `world_query.py`, `build_flow.py status`, or `build_flow.py query-location`.
 2. Reserve the area with `area_lock.py acquire` for anything non-trivial.
-3. Queue non-trivial mutations with `build_flow.py`, or compile a structure with `starlark.py build`.
-4. Preview, audit, or dry-run when the layout matters.
-5. Execute the build or direct operation, passing the lock token.
+3. Compile a structure with `starlark.py build`, or pick a schematic.
+4. Preview and dry-run when the layout matters.
+5. Place it, or run the direct operation, passing the lock token.
 6. Verify with a read call, then `area_lock.py release`.
 
 ## Area Locks
@@ -46,8 +46,8 @@ uv run --project mcp python skills/minecraft-http-gateway/scripts/area_lock.py r
 ```
 
 - Writes overlapping someone else's reservation are rejected; a write carrying a token must fit entirely inside its reservation.
-- Block/prefab/NBT writes and build execution/restoration take `--lock-id` (default `MINECRAFT_AREA_LOCK_ID`) and sends it as the `X-Area-Lock-Id` header: `world_ops.py` writes, `build_flow.py execute/replay/undo/redo`, and `starlark.py place` / `schematics.py place`.
-- Reservations expire after 900 s idle by default. Successful writes and `renew` restart the timer; reads, previews, dry runs and queue edits do not.
+- Block/prefab/NBT writes and build restoration take `--lock-id` (default `MINECRAFT_AREA_LOCK_ID`) and sends it as the `X-Area-Lock-Id` header: `world_ops.py` writes, `build_flow.py undo/redo`, and `starlark.py place` / `schematics.py place`.
+- Reservations expire after 900 s idle by default. Successful writes and `renew` restart the timer; reads, previews and dry runs do not.
 - `renew` with all six bounds resizes the reservation; a failed resize keeps the old one.
 - Stairs include four blocks of clearance and rotated NBT can extend to negative offsets, so reserve generously.
 

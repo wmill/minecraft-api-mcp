@@ -7,7 +7,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -28,7 +27,6 @@ import java.util.concurrent.CompletableFuture;
  */
 public class BlocksEndpointCore {
     static final int MAX_CHUNK_SIZE = 64;         // per dimension
-    static final int MAX_FILL_BLOCKS = 100_000;
     static final int MAX_HEIGHTMAP_POINTS = 10_000;
 
     private final AreaLockService locks;
@@ -194,107 +192,6 @@ public class BlocksEndpointCore {
         }, future);
         
         return future;
-    }
-
-    /**
-     * Fill a box/cuboid with a specific block type
-     */
-    public CompletableFuture<FillResult> fillBox(FillBoxRequest request) {
-        return fillBox(request, null);
-    }
-
-    public CompletableFuture<FillResult> fillBox(FillBoxRequest request, String lockId) {
-        int checkedTotal = CheckedDimensions.fill(request.x1, request.y1, request.z1, request.x2, request.y2, request.z2);
-        CompletableFuture<FillResult> future = new CompletableFuture<>();
-        
-        // Validate world
-        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
-        
-        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
-        if (world == null) {
-            future.complete(new FillResult(false, "Unknown world: " + worldKey, 0, 0, 0, null, null, 400));
-            return future;
-        }
-        
-        // Calculate box bounds (ensure min/max are correct)
-        int minX = Math.min(request.x1, request.x2);
-        int maxX = Math.max(request.x1, request.x2);
-        int minY = Math.min(request.y1, request.y2);
-        int maxY = Math.max(request.y1, request.y2);
-        int minZ = Math.min(request.z1, request.z2);
-        int maxZ = Math.max(request.z1, request.z2);
-        
-        // Calculate box size for validation
-        int totalBlocks = checkedTotal;
-        
-        // Validate box size (prevent huge operations)
-        if (totalBlocks > MAX_FILL_BLOCKS) {
-            future.complete(new FillResult(false, "Box too large. Maximum " + MAX_FILL_BLOCKS + " blocks allowed", 0, 0, 0, null, null, 400));
-            return future;
-        }
-        
-        logger.info("Filling box in world {} from ({}, {}, {}) to ({}, {}, {}) with {} blocks of type {}",
-            worldKey.identifier(), minX, minY, minZ, maxX, maxY, maxZ, totalBlocks, request.block_type);
-
-        // Execute on server thread
-        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
-            () -> PlacementBounds.of(request), () -> fillBoxInto(new WorldBlockSink(world), request, worldKey, minX, minY, minZ, maxX, maxY, maxZ, totalBlocks), FillResult::success, future);
-
-        return future;
-    }
-
-    /**
-     * Core box-fill loop against a sink. Validates block identifier, expands into writes,
-     * returns a FillResult. Runs synchronously on the caller's thread.
-     */
-    public FillResult fillBoxInto(BlockSink sink, FillBoxRequest request, ResourceKey<Level> worldKey,
-                                  int minX, int minY, int minZ, int maxX, int maxY, int maxZ, int totalBlocks) {
-        CheckedDimensions.fill(minX, minY, minZ, maxX, maxY, maxZ);
-        try {
-            Identifier blockIdentifier = Identifier.tryParse(request.block_type);
-            if (blockIdentifier == null) {
-                return new FillResult(false, "Invalid block identifier: " + request.block_type, 0, 0, 0, null, null, 400);
-            }
-
-            Block block = BuiltInRegistries.BLOCK.getValue(blockIdentifier);
-            if (block == null) {
-                return new FillResult(false, "Unknown block: " + request.block_type, 0, 0, 0, null, null, 400);
-            }
-
-            BlockState blockState = block.defaultBlockState();
-            int blocksSet = 0;
-            int blocksFailed = 0;
-
-            int flags = request.notify_neighbors ? Block.UPDATE_ALL : Block.UPDATE_CLIENTS;
-
-            for (long lx = minX; lx <= maxX; lx++) {
-                int x = (int) lx;
-                for (long ly = minY; ly <= maxY; ly++) {
-                    int y = (int) ly;
-                    for (long lz = minZ; lz <= maxZ; lz++) {
-                        int z = (int) lz;
-                        BlockPos pos = new BlockPos(x, y, z);
-                        if (sink.setBlockState(pos, blockState, flags)) {
-                            blocksSet++;
-                        } else {
-                            blocksFailed++;
-                        }
-                    }
-                }
-            }
-
-            logger.info("Box fill completed: {} blocks set, {} blocks failed", blocksSet, blocksFailed);
-
-            Map<String, Map<String, Integer>> boxBounds = Map.of(
-                "min", Map.of("x", minX, "y", minY, "z", minZ),
-                "max", Map.of("x", maxX, "y", maxY, "z", maxZ)
-            );
-
-            return new FillResult(true, null, blocksSet, blocksFailed, totalBlocks, worldKey.identifier().toString(), boxBounds);
-        } catch (Exception e) {
-            logger.error("Error filling box", e);
-            return new FillResult(false, "Exception during box fill: " + e.getMessage(), 0, 0, 0, null, null);
-        }
     }
 
     /**
@@ -467,9 +364,6 @@ record SignData(int x, int y, int z, List<String> front_lines, List<String> back
     static List<String> lines(SignText text) {
         return text.getMessages(false).stream().map(Component::getString).toList();
     }
-}
-record FillResult(boolean success, String error, int blocksSet, int blocksFailed, int totalBlocks, String world, Map<String, Map<String, Integer>> boxBounds, @com.fasterxml.jackson.annotation.JsonIgnore int failureStatus) implements OperationResult {
-    FillResult(boolean success, String error, int blocksSet, int blocksFailed, int totalBlocks, String world, Map<String, Map<String, Integer>> boxBounds) { this(success, error, blocksSet, blocksFailed, totalBlocks, world, boxBounds, 500); }
 }
 record HeightmapResult(boolean success, String error, String world, Map<String, Map<String, Integer>> areaBounds, Map<String, Integer> size, String heightmapType, Map<String, Integer> heightRange, int[][] heights, @com.fasterxml.jackson.annotation.JsonIgnore int failureStatus) implements OperationResult {
     HeightmapResult(boolean success, String error, String world, Map<String, Map<String, Integer>> areaBounds, Map<String, Integer> size, String heightmapType, Map<String, Integer> heightRange, int[][] heights) { this(success, error, world, areaBounds, size, heightmapType, heightRange, heights, 500); }

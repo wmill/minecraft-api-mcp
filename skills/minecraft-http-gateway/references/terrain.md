@@ -13,7 +13,7 @@ Always dry-run first. Inspect cut/fill estimates, `lock_check`, overlapping buil
 
 Choose `bilateral` to preserve cliffs and terraces, `gaussian` for rolling ground, or `median` for spikes and pits. For a build pad, use `--method pad --pad-y 70 --pad-x1 110 --pad-z1 210 --pad-x2 139 --pad-z2 239 --pad-blend 6`. Keep the region at least `blend` blocks wider than the footprint on every side. Masks and `max_change` can prevent reaching the target; inspect `pad_columns_at_target`.
 
-Reserve the full write cuboid, using the reported bounds including vegetation height. Apply by rerunning the same command without `--dry-run` and with `--lock-id <token>`. Check the response and world afterward; retain the build id for `build_flow.py undo` / `redo`. A `TERRAIN_SMOOTH` build cannot be executed, replayed or cloned.
+Reserve the full write cuboid, using the reported bounds including vegetation height. Apply by rerunning the same command without `--dry-run` and with `--lock-id <token>`. Check the response and world afterward; retain the build id for `build_flow.py undo` / `redo`.
 
 The operation clears vegetation even on unchanged ground. Logs count as vegetation unless stripped, so log cabins can be cleared; inspect the site and overlap reports carefully. Built/fluid columns and their eight neighbours are masked against reshaping. Dry runs do not write, load chunks or renew reservations. On 409 `terrain_changed`, survey and plan again; on a timeout, inspect build status and the world before retrying.
 

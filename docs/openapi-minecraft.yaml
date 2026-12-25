@@ -25,7 +25,7 @@ tags:
   - name: entities
     description: Entity listing and spawning
   - name: blocks
-    description: Block read/write, fill, and heightmap
+    description: Block read/write and heightmap
   - name: messages
     description: Broadcast and targeted messages
   - name: prefabs
@@ -35,7 +35,7 @@ tags:
   - name: effects
     description: World effects
   - name: builds
-    description: Build task CRUD, execution, audit, and preview
+    description: Recorded builds (status, provenance, verification, undo/redo and location queries)
 
 paths:
 
@@ -465,36 +465,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChunkResponse"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-  /api/world/blocks/fill:
-    parameters:
-      - $ref: "#/components/parameters/IdempotencyKey"
-      - $ref: "#/components/parameters/AreaLockHeader"
-    post:
-      tags: [blocks]
-      summary: Fill a rectangular region with a single block type
-      operationId: fillBox
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/FillBoxRequest"
-      responses:
-        "202":
-          $ref: "#/components/responses/PendingOperation"
-        "503":
-          $ref: "#/components/responses/OperationUnavailable"
-        "409":
-          $ref: "#/components/responses/AreaLockConflict"
-        "200":
-          description: Fill completed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/FillResponse"
         "500":
           $ref: "#/components/responses/ServerError"
 
@@ -1255,29 +1225,6 @@ paths:
 
   # ── Builds ───────────────────────────────────────────────────────────────────
 
-  /api/builds:
-    post:
-      tags: [builds]
-      summary: Create a new build
-      operationId: createBuild
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateBuildRequest"
-      responses:
-        "201":
-          description: Build created
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BuildResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
   /api/builds/query-location:
     post:
       tags: [builds]
@@ -1304,7 +1251,7 @@ paths:
   /api/builds/{id}:
     get:
       tags: [builds]
-      summary: Get build with all tasks
+      summary: Get a recorded build with its tasks
       operationId: getBuild
       parameters:
         - $ref: "#/components/parameters/BuildId"
@@ -1319,169 +1266,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-  /api/builds/{id}/tasks:
-    get:
-      tags: [builds]
-      summary: List tasks for a build
-      operationId: getBuildTasks
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-      responses:
-        "200":
-          description: Task list
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TaskListResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-    post:
-      tags: [builds]
-      summary: Add a task to a build
-      operationId: addBuildTask
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AddTaskRequest"
-      responses:
-        "201":
-          description: Task added
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TaskResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-    put:
-      tags: [builds]
-      summary: Reorder all tasks for a build
-      operationId: reorderBuildTasks
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ReorderTasksRequest"
-      responses:
-        "200":
-          description: Tasks reordered
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ReorderTasksResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-  /api/builds/{id}/tasks/{taskId}:
-    delete:
-      tags: [builds]
-      summary: Delete a task from a build
-      operationId: deleteBuildTask
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-        - $ref: "#/components/parameters/TaskId"
-      responses:
-        "200":
-          description: Task deleted
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/DeleteTaskResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-    patch:
-      tags: [builds]
-      summary: Update a task's data or description
-      operationId: updateBuildTask
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-        - $ref: "#/components/parameters/TaskId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UpdateTaskRequest"
-      responses:
-        "200":
-          description: Task updated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TaskResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-  /api/builds/{id}/execute:
-    parameters:
-      - $ref: "#/components/parameters/AreaLockHeader"
-    post:
-      tags: [builds]
-      summary: Start executing a build asynchronously
-      operationId: executeBuild
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-      responses:
-        "409":
-          $ref: "#/components/responses/AreaLockConflict"
-        "202":
-          description: Execution started
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AsyncAcceptedResponse"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-  /api/builds/{id}/replay:
-    parameters:
-      - $ref: "#/components/parameters/AreaLockHeader"
-    post:
-      tags: [builds]
-      summary: Reset and re-execute all tasks for a build
-      description: NBT placements are rejected without changing status; use redo after undo instead.
-      operationId: replayBuild
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-      responses:
-        "409":
-          description: NBT placement, executing build, reverted build, or area-lock conflict
-        "202":
-          description: Replay started
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AsyncAcceptedResponse"
         "500":
           $ref: "#/components/responses/ServerError"
 
@@ -1706,137 +1490,6 @@ paths:
         "503":
           description: Snapshots are not configured
 
-  /api/builds/{id}/clone:
-    post:
-      tags: [builds]
-      summary: Copy a build and its tasks under a new ID
-      description: >-
-        The source build is unchanged. Tasks are copied as pending; snapshot-only
-        NBT_STRUCTURE and TERRAIN_SMOOTH records are skipped.
-      operationId: cloneBuild
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-      responses:
-        "200":
-          description: Build cloned
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CloneBuildResponse"
-        "400":
-          description: Malformed or unknown build ID
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "409":
-          description: Source build is currently executing
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-  /api/builds/{id}/translate:
-    post:
-      tags: [builds]
-      summary: Shift every task in a build by (dx, dy, dz)
-      description: >-
-        Rewrites task_data coordinates in place. Only allowed before any task has
-        started executing.
-      operationId: translateBuild
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/TranslateBuildRequest"
-      responses:
-        "200":
-          description: Build translated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TranslateBuildResponse"
-        "400":
-          description: Malformed or unknown build ID, or invalid task data
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "409":
-          description: Build is completed or reverted, or a task has already executed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-  /api/builds/{id}/preview:
-    get:
-      tags: [builds]
-      summary: Render isometric build preview as PNG
-      operationId: previewBuild
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-        - name: iso_scale
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 32
-            default: 6
-        - name: terrain_margin
-          in: query
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 8
-            default: 0
-        - name: view_direction
-          in: query
-          schema:
-            $ref: "#/components/schemas/ViewDirection"
-      responses:
-        "200":
-          description: PNG image
-          content:
-            image/png:
-              schema:
-                type: string
-                format: binary
-        "204":
-          description: No blocks to render
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-  /api/builds/{id}/audit:
-    post:
-      tags: [builds]
-      summary: Audit a build for issues
-      operationId: auditBuild
-      parameters:
-        - $ref: "#/components/parameters/BuildId"
-      responses:
-        "200":
-          description: Audit results
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AuditResponse"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
 # ── Components ───────────────────────────────────────────────────────────────
 
 components:
@@ -1855,7 +1508,7 @@ components:
       name: X-Area-Lock-Id
       in: header
       required: false
-      description: Optional reservation token. Writes must fit inside its world and cuboid. Unknown or expired tokens fail; absence only permits writes outside reserved areas. Execute/replay carries the token into each task and stops on a lock failure.
+      description: Optional reservation token. Writes must fit inside its world and cuboid. Unknown or expired tokens fail; absence only permits writes outside reserved areas.
       schema:
         type: string
     AreaLockPathId:
@@ -1869,15 +1522,6 @@ components:
       in: path
       required: true
       description: Build UUID
-      schema:
-        type: string
-        format: uuid
-
-    TaskId:
-      name: taskId
-      in: path
-      required: true
-      description: Task UUID
       schema:
         type: string
         format: uuid
@@ -2518,11 +2162,6 @@ components:
       enum: [NONE, CLOCKWISE_90, CLOCKWISE_180, COUNTERCLOCKWISE_90]
       default: NONE
 
-    ViewDirection:
-      type: string
-      enum: [south, west, north, east]
-      default: south
-
     Build:
       type: object
       properties:
@@ -2556,7 +2195,7 @@ components:
           format: uuid
         task_order:
           type: integer
-          description: Zero-based task position; legacy stored orders normalize on queue edits
+          description: Zero-based task position; some old queue builds are 1-based
         task_type:
           $ref: "#/components/schemas/TaskType"
         status:
@@ -2884,47 +2523,6 @@ components:
               back_lines:
                 type: array
                 items: {type: string}
-
-    FillBoxRequest:
-      type: object
-      properties:
-        world:
-          $ref: "#/components/schemas/World"
-        x1:
-          type: integer
-        y1:
-          type: integer
-        z1:
-          type: integer
-        x2:
-          type: integer
-        y2:
-          type: integer
-        z2:
-          type: integer
-        block_type:
-          type: string
-          example: minecraft:stone
-        notify_neighbors:
-          type: boolean
-          default: false
-      required: [x1, y1, z1, x2, y2, z2, block_type]
-
-    FillResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        blocks_set:
-          type: integer
-        blocks_failed:
-          type: integer
-        total_blocks:
-          type: integer
-        world:
-          type: string
-        box_bounds:
-          type: object
 
     HeightmapRequest:
       type: object
@@ -3669,25 +3267,6 @@ components:
 
     # ── Builds ────────────────────────────────────────────────────────────────
 
-    CreateBuildRequest:
-      type: object
-      properties:
-        name:
-          type: string
-        description:
-          type: string
-        world:
-          $ref: "#/components/schemas/World"
-      required: [name]
-
-    BuildResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        build:
-          $ref: "#/components/schemas/Build"
-
     BuildDetailResponse:
       type: object
       properties:
@@ -3699,182 +3278,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/BuildTask"
-
-    TaskResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        task:
-          $ref: "#/components/schemas/BuildTask"
-
-    TaskListResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        build_id:
-          type: string
-          format: uuid
-        task_count:
-          type: integer
-        tasks:
-          type: array
-          items:
-            $ref: "#/components/schemas/BuildTask"
-
-    AddTaskRequest:
-      type: object
-      properties:
-        task_type:
-          $ref: "#/components/schemas/TaskType"
-        task_data:
-          type: object
-          description: Task-specific JSON payload
-        description:
-          type: string
-        task_order:
-          type: integer
-          description: Zero-based task position; legacy stored orders normalize on queue edits
-          description: Insert at this position; appended if omitted
-      required: [task_type, task_data]
-
-    ReorderTasksRequest:
-      type: object
-      properties:
-        tasks:
-          type: array
-          items:
-            $ref: "#/components/schemas/BuildTask"
-      required: [tasks]
-
-    ReorderTasksResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        build_id:
-          type: string
-          format: uuid
-        task_count:
-          type: integer
-        message:
-          type: string
-
-    DeleteTaskResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        build_id:
-          type: string
-          format: uuid
-        deleted_task_id:
-          type: string
-          format: uuid
-        message:
-          type: string
-
-    UpdateTaskRequest:
-      type: object
-      properties:
-        task_data:
-          type: object
-        description:
-          type: string
-
-    AsyncAcceptedResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        build_id:
-          type: string
-          format: uuid
-        message:
-          type: string
-        status:
-          type: string
-          example: accepted
-
-    CloneBuildResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        source_build_id:
-          type: string
-          format: uuid
-        new_build_id:
-          type: string
-          format: uuid
-        tasks_cloned:
-          type: integer
-
-    TranslateBuildRequest:
-      type: object
-      properties:
-        dx:
-          type: integer
-          default: 0
-        dy:
-          type: integer
-          default: 0
-        dz:
-          type: integer
-          default: 0
-
-    TranslateBuildResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        build_id:
-          type: string
-          format: uuid
-        dx:
-          type: integer
-        dy:
-          type: integer
-        dz:
-          type: integer
-        task_count:
-          type: integer
-        message:
-          type: string
-
-    AuditResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        build_id:
-          type: string
-          format: uuid
-        issues:
-          type: array
-          items:
-            type: object
-            properties:
-              severity:
-                type: string
-                enum: [warning, error]
-              task_id:
-                type: string
-                format: uuid
-              task_order:
-                type: integer
-              check:
-                type: string
-              message:
-                type: string
-        summary:
-          type: object
-          properties:
-            warnings:
-              type: integer
-            errors:
-              type: integer
 
     LocationQueryRequest:
       type: object

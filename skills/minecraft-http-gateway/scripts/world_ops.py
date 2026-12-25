@@ -101,14 +101,6 @@ def main() -> int:
     parser.add_argument("--base-url", default=os.environ.get("MINECRAFT_API_BASE_URL", DEFAULT_BASE_URL))
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    fill = subparsers.add_parser("fill")
-    for field in ("x1", "y1", "z1", "x2", "y2", "z2"):
-        fill.add_argument(f"--{field}", type=int, required=True)
-    fill.add_argument("--block-type", required=True)
-    fill.add_argument("--notify-neighbors", action="store_true")
-    add_world(fill)
-    add_lock(fill)
-
     set_block = subparsers.add_parser("set-block")
     add_xyz(set_block)
     set_block.add_argument("--block-name", required=True)
@@ -242,16 +234,7 @@ def main() -> int:
     locked = lock_headers(getattr(args, "lock_id", None))
 
     try:
-        if args.command == "fill":
-            payload = {
-                "x1": args.x1, "y1": args.y1, "z1": args.z1,
-                "x2": args.x2, "y2": args.y2, "z2": args.z2,
-                "block_type": args.block_type,
-                "notify_neighbors": args.notify_neighbors,
-            }
-            maybe_world(payload, args.world)
-            result = request_json("POST", f"{base_url}/api/world/blocks/fill", payload, locked)
-        elif args.command == "set-block":
+        if args.command == "set-block":
             block = {"block_name": args.block_name}
             if args.block_states:
                 block["block_states"] = args.block_states

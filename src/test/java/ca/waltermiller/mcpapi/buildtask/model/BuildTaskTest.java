@@ -24,18 +24,6 @@ class BuildTaskTest {
     }
 
     @Test
-    void resetForReplayRestoresQueuedState() {
-        BuildTask task = new BuildTask();
-        task.markFailed("boom");
-
-        task.resetForReplay();
-
-        assertThat(task.getStatus()).isEqualTo(TaskStatus.QUEUED);
-        assertThat(task.getExecutedAt()).isNull();
-        assertThat(task.getErrorMessage()).isNull();
-    }
-
-    @Test
     void setTaskDataRecomputesCoordinates() {
         ObjectNode fill = mapper.createObjectNode();
         fill.put("x1", 5);

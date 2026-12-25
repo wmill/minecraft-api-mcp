@@ -79,7 +79,7 @@ RGB = tuple[int, int, int]
 Box = tuple[tuple[int, int, int, int, int, int], RGB, bool]
 Fixtures = dict[int, list[Box]]
 
-# Torches and lanterns (kept in step with the mod's LightFixture).
+# Torches and lanterns.
 GLOW: dict[str, RGB] = {"": (255, 196, 60), "soul": (80, 220, 235), "redstone": (255, 50, 30), "copper": (110, 235, 120)}
 UNLIT: RGB = (110, 30, 20)
 TORCH_STICK: RGB = (110, 80, 45)

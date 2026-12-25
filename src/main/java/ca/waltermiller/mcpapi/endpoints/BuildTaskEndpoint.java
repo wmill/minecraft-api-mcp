@@ -11,10 +11,6 @@ import ca.waltermiller.mcpapi.buildtask.model.BuildTask;
 import ca.waltermiller.mcpapi.buildtask.model.TaskType;
 import ca.waltermiller.mcpapi.buildtask.service.BuildService;
 import ca.waltermiller.mcpapi.buildtask.service.LocationQueryService;
-import ca.waltermiller.mcpapi.preview.BlockGrid;
-import ca.waltermiller.mcpapi.preview.IsoRenderer;
-import ca.waltermiller.mcpapi.preview.PreviewViewDirection;
-import ca.waltermiller.mcpapi.preview.RecordingBlockSink;
 import com.fasterxml.jackson.databind.JsonNode;
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
@@ -30,8 +26,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,60 +39,41 @@ import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 /**
- * HTTP endpoint handler for build task management.
- * Provides REST API for creating builds, managing task queues, and executing builds.
- * Requirements: 6.1, 6.4, 6.5
+ * Routes over recorded builds: status, provenance, verification, undo/redo and location queries.
  */
 public class BuildTaskEndpoint extends APIEndpoint {
-    private static final int MAX_TERRAIN_MARGIN = 8;
     private static final int UNDO_TIMEOUT_SECONDS = 30;
 
     private final BuildService buildService;
     private final LocationQueryService locationQueryService;
-    private final TaskExecutor taskExecutor;
     private final AreaLockService locks;
     private final SnapshotStore snapshots;
 
     public BuildTaskEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger,
-                           BuildService buildService, LocationQueryService locationQueryService,
-                           TaskExecutor taskExecutor) {
-        this(app, server, logger, buildService, locationQueryService, taskExecutor,
+                           BuildService buildService, LocationQueryService locationQueryService) {
+        this(app, server, logger, buildService, locationQueryService,
             new AreaLockService(), null);
     }
 
     /** {@code snapshots} null disables the undo route (503). */
     public BuildTaskEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger,
                            BuildService buildService, LocationQueryService locationQueryService,
-                           TaskExecutor taskExecutor,
                            AreaLockService locks, SnapshotStore snapshots) {
         super(app, server, logger);
         this.locks = locks;
         this.snapshots = snapshots;
         this.buildService = buildService;
         this.locationQueryService = locationQueryService;
-        this.taskExecutor = taskExecutor;
         init();
     }
 
     private void init() {
-        registerCreateBuild();
         registerGetBuild();
-        registerAddTask();
-        registerGetTasks();
-        registerUpdateTaskQueue();
-        registerDeleteTask();
-        registerPatchTask();
-        registerExecuteBuild();
-        registerReplayBuild();
         registerRestoreBuild(false);
         registerRestoreBuild(true);
         registerGetSource();
         registerVerifyBuild();
-        registerCloneBuild();
         registerQueryLocation();
-        registerAuditBuild();
-        registerTranslateBuild();
-        registerPreviewBuild();
     }
 
     @FunctionalInterface
@@ -191,27 +166,6 @@ public class BuildTaskEndpoint extends APIEndpoint {
         return taskMap;
     }
 
-    // POST /api/builds - Create new build
-    private void registerCreateBuild() {
-        app.post("/api/builds", ctx -> handle(ctx, "creating build", () -> {
-            BuildService.CreateBuildRequest request = ctx.bodyAsClass(BuildService.CreateBuildRequest.class);
-
-            if (request.name == null || request.name.trim().isEmpty()) {
-                ctx.status(400).json(Map.of("error", "Build name is required"));
-                return;
-            }
-
-            Build build = buildService.createBuild(request);
-
-            ctx.status(201).json(Map.of(
-                "success", true,
-                "build", buildToMap(build)
-            ));
-
-            LOGGER.info("Created build {} via API", build.getId());
-        }));
-    }
-
     // GET /api/builds/{id} - Get build details
     private void registerGetBuild() {
         app.get("/api/builds/{id}", ctx -> handle(ctx, "retrieving build", () -> {
@@ -260,224 +214,6 @@ public class BuildTaskEndpoint extends APIEndpoint {
                 response.put("bounding_box", boundingBox);
             }
             ctx.json(response);
-        }));
-    }
-
-    // POST /api/builds/{id}/tasks - Add task to build (optional task_order for insertion)
-    private void registerAddTask() {
-        app.post("/api/builds/{id}/tasks", ctx -> handle(ctx, "adding task", () -> {
-            UUID buildId = pathUuid(ctx, "id", "build ID");
-            if (buildId == null) {
-                return;
-            }
-
-            AddTaskWithOrderRequest request = ctx.bodyAsClass(AddTaskWithOrderRequest.class);
-
-            if (request.task_type == null) {
-                ctx.status(400).json(Map.of("error", "Task type is required"));
-                return;
-            }
-            if (request.task_data == null) {
-                ctx.status(400).json(Map.of("error", "Task data is required"));
-                return;
-            }
-
-            BuildService.AddTaskRequest addRequest = new BuildService.AddTaskRequest(
-                request.task_type, request.task_data, request.description != null ? request.description : "");
-
-            BuildTask task = request.task_order != null
-                ? buildService.insertTaskAt(buildId, addRequest, request.task_order)
-                : buildService.addTask(buildId, addRequest);
-
-            ctx.status(201).json(Map.of(
-                "success", true,
-                "task", taskToMap(task)
-            ));
-
-            LOGGER.info("Added task {} to build {} at position {} via API", task.getId(), buildId, task.getTaskOrder());
-        }));
-    }
-
-    // GET /api/builds/{id}/tasks - Get build task queue
-    private void registerGetTasks() {
-        app.get("/api/builds/{id}/tasks", ctx -> handle(ctx, "retrieving tasks", () -> {
-            UUID buildId = pathUuid(ctx, "id", "build ID");
-            if (buildId == null) {
-                return;
-            }
-
-            List<BuildTask> tasks = buildService.getTasks(buildId);
-            List<Map<String, Object>> taskMaps = tasks.stream()
-                .map(this::taskToMap)
-                .collect(Collectors.toList());
-
-            ctx.json(Map.of(
-                "success", true,
-                "build_id", buildId.toString(),
-                "task_count", tasks.size(),
-                "tasks", taskMaps
-            ));
-        }));
-    }
-
-    // PUT /api/builds/{id}/tasks - Update task queue (reorder tasks)
-    private void registerUpdateTaskQueue() {
-        app.put("/api/builds/{id}/tasks", ctx -> handle(ctx, "updating task queue", () -> {
-            UUID buildId = pathUuid(ctx, "id", "build ID");
-            if (buildId == null) {
-                return;
-            }
-
-            @SuppressWarnings("unchecked")
-            Map<String, Object> requestBody = ctx.bodyAsClass(Map.class);
-
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> taskMaps = (List<Map<String, Object>>) requestBody.get("tasks");
-
-            if (taskMaps == null) {
-                ctx.status(400).json(Map.of("error", "Tasks array is required"));
-                return;
-            }
-
-            // Convert task maps to BuildTask objects, preserving stored data
-            List<BuildTask> existingTasks = buildService.getTasks(buildId);
-            List<BuildTask> tasks = taskMaps.stream()
-                .map(taskMap -> {
-                    try {
-                        UUID taskId = UUID.fromString((String) taskMap.get("id"));
-                        return existingTasks.stream()
-                            .filter(t -> t.getId().equals(taskId))
-                            .findFirst()
-                            .orElseThrow(() -> new IllegalArgumentException("Task not found: " + taskId));
-                    } catch (Exception e) {
-                        throw new RuntimeException("Invalid task in request: " + e.getMessage(), e);
-                    }
-                })
-                .collect(Collectors.toList());
-
-            buildService.updateTaskQueue(buildId, tasks);
-
-            ctx.json(Map.of(
-                "success", true,
-                "build_id", buildId.toString(),
-                "task_count", tasks.size(),
-                "message", "Task queue updated successfully"
-            ));
-
-            LOGGER.info("Updated task queue for build {} via API", buildId);
-        }));
-    }
-
-    // DELETE /api/builds/{id}/tasks/{taskId} - Delete a specific task
-    private void registerDeleteTask() {
-        app.delete("/api/builds/{id}/tasks/{taskId}", ctx -> handle(ctx, "deleting task", () -> {
-            UUID buildId = pathUuid(ctx, "id", "build ID");
-            if (buildId == null) {
-                return;
-            }
-            UUID taskId = pathUuid(ctx, "taskId", "task ID");
-            if (taskId == null) {
-                return;
-            }
-
-            buildService.deleteTask(buildId, taskId);
-
-            ctx.json(Map.of(
-                "success", true,
-                "build_id", buildId.toString(),
-                "deleted_task_id", taskId.toString(),
-                "message", "Task deleted successfully"
-            ));
-
-            LOGGER.info("Deleted task {} from build {} via API", taskId, buildId);
-        }));
-    }
-
-    // PATCH /api/builds/{id}/tasks/{taskId} - Update task_data and/or description
-    private void registerPatchTask() {
-        app.patch("/api/builds/{id}/tasks/{taskId}", ctx -> handle(ctx, "updating task", () -> {
-            UUID buildId = pathUuid(ctx, "id", "build ID");
-            if (buildId == null) {
-                return;
-            }
-            UUID taskId = pathUuid(ctx, "taskId", "task ID");
-            if (taskId == null) {
-                return;
-            }
-
-            PatchTaskRequest request = ctx.bodyAsClass(PatchTaskRequest.class);
-
-            if (request.task_data == null && request.description == null) {
-                ctx.status(400).json(Map.of("error", "At least one of task_data or description must be provided"));
-                return;
-            }
-
-            BuildTask updatedTask = buildService.updateTask(buildId, taskId, request.task_data, request.description);
-
-            ctx.json(Map.of(
-                "success", true,
-                "task", taskToMap(updatedTask)
-            ));
-
-            LOGGER.info("Updated task {} in build {} via API", taskId, buildId);
-        }));
-    }
-
-    // POST /api/builds/{id}/execute - Execute build
-    private void registerExecuteBuild() {
-        app.post("/api/builds/{id}/execute", ctx -> handle(ctx, "starting build execution", () -> {
-            UUID buildId = pathUuid(ctx, "id", "build ID");
-            if (buildId == null) {
-                return;
-            }
-
-            // Execute build asynchronously; clients poll build status for progress
-            String lockId = ctx.header(AreaLockService.HEADER);
-            taskExecutor.validateLockToken(lockId);
-            buildService.validateTaskExecution(buildId, false);
-            buildService.executeBuild(buildId, lockId)
-                .exceptionally(throwable -> {
-                    LOGGER.error("Error during build execution", throwable);
-                    return null;
-                });
-
-            ctx.status(202).json(Map.of(
-                "success", true,
-                "build_id", buildId.toString(),
-                "message", "Build execution started",
-                "status", "accepted"
-            ));
-
-            LOGGER.info("Started execution of build {} via API", buildId);
-        }));
-    }
-
-    // POST /api/builds/{id}/replay - Replay a completed or failed build
-    private void registerReplayBuild() {
-        app.post("/api/builds/{id}/replay", ctx -> handle(ctx, "starting build replay", () -> {
-            UUID buildId = pathUuid(ctx, "id", "build ID");
-            if (buildId == null) {
-                return;
-            }
-
-            // Replay build asynchronously (resets tasks and re-executes)
-            String lockId = ctx.header(AreaLockService.HEADER);
-            taskExecutor.validateLockToken(lockId);
-            buildService.validateTaskExecution(buildId, true);
-            buildService.replayBuild(buildId, lockId)
-                .exceptionally(throwable -> {
-                    LOGGER.error("Error during build replay", throwable);
-                    return null;
-                });
-
-            ctx.status(202).json(Map.of(
-                "success", true,
-                "build_id", buildId.toString(),
-                "message", "Build replay started (tasks reset and re-executing)",
-                "status", "accepted"
-            ));
-
-            LOGGER.info("Started replay of build {} via API", buildId);
         }));
     }
 
@@ -723,26 +459,6 @@ public class BuildTaskEndpoint extends APIEndpoint {
         }));
     }
 
-    // POST /api/builds/{id}/clone - Clone a build with a new UUID; source is preserved unchanged
-    private void registerCloneBuild() {
-        app.post("/api/builds/{id}/clone", ctx -> handle(ctx, "cloning build", () -> {
-            UUID sourceId = pathUuid(ctx, "id", "build ID");
-            if (sourceId == null) {
-                return;
-            }
-
-            Build newBuild = buildService.cloneBuild(sourceId);
-            List<BuildTask> clonedTasks = buildService.getTasks(newBuild.getId());
-            ctx.status(200).json(Map.of(
-                "success", true,
-                "source_build_id", sourceId.toString(),
-                "new_build_id", newBuild.getId().toString(),
-                "tasks_cloned", clonedTasks.size()
-            ));
-            LOGGER.info("Cloned build {} → {} ({} tasks)", sourceId, newBuild.getId(), clonedTasks.size());
-        }));
-    }
-
     // POST /api/builds/query-location - Query builds by location
     private void registerQueryLocation() {
         app.post("/api/builds/query-location", ctx -> handle(ctx, "during location query", () -> {
@@ -829,358 +545,5 @@ public class BuildTaskEndpoint extends APIEndpoint {
         map.put("max_y", box.getMaxY());
         map.put("max_z", box.getMaxZ());
         return map;
-    }
-
-    // POST /api/builds/{id}/audit - Audit build task queue for obvious problems
-    private void registerAuditBuild() {
-        app.post("/api/builds/{id}/audit", ctx -> handle(ctx, "during audit", () -> {
-            UUID buildId = pathUuid(ctx, "id", "build ID");
-            if (buildId == null) {
-                return;
-            }
-
-            Optional<Build> buildOpt = buildService.getBuild(buildId);
-            if (buildOpt.isEmpty()) {
-                ctx.status(404).json(Map.of("error", "Build not found"));
-                return;
-            }
-            Build build = buildOpt.get();
-
-            List<BuildTask> tasks = buildService.getTasks(buildId);
-            List<Map<String, Object>> issues = new ArrayList<>();
-
-            // Sort tasks by order to ensure correct sequencing
-            tasks.sort(Comparator.comparingInt(BuildTask::getTaskOrder));
-
-            for (int i = 0; i < tasks.size(); i++) {
-                BuildTask task = tasks.get(i);
-                JsonNode taskData = task.getTaskData();
-
-                // Check 1: Stair direction alignment
-                if (task.getTaskType() == TaskType.PREFAB_STAIRS) {
-                    checkStairDirection(task, taskData, issues);
-                }
-
-                // Check 2: Fill overwriting earlier structures
-                if (task.getTaskType() == TaskType.BLOCK_FILL) {
-                    checkFillOverwrite(task, taskData, tasks.subList(0, i), issues);
-                }
-
-                // Check 3: Overlap with tasks belonging to other builds
-                checkCrossBuildOverlap(build, task, buildId, issues);
-            }
-
-            int warningCount = (int) issues.stream()
-                .filter(issue -> "warning".equals(issue.get("severity")))
-                .count();
-            int errorCount = (int) issues.stream()
-                .filter(issue -> "error".equals(issue.get("severity")))
-                .count();
-
-            ctx.json(Map.of(
-                "success", true,
-                "build_id", buildId.toString(),
-                "issues", issues,
-                "summary", Map.of("warnings", warningCount, "errors", errorCount)
-            ));
-
-            LOGGER.info("Audited build {} - found {} warnings, {} errors", buildId, warningCount, errorCount);
-        }));
-    }
-
-    // POST /api/builds/{id}/translate - Shift every task in a build by (dx, dy, dz)
-    private void registerTranslateBuild() {
-        app.post("/api/builds/{id}/translate", ctx -> handle(ctx, "translating build", () -> {
-            UUID buildId = pathUuid(ctx, "id", "build ID");
-            if (buildId == null) {
-                return;
-            }
-
-            TranslateBuildRequest request = ctx.bodyAsClass(TranslateBuildRequest.class);
-
-            List<BuildTask> translatedTasks = buildService.translateBuild(buildId, request.dx, request.dy, request.dz);
-
-            ctx.json(Map.of(
-                "success", true,
-                "build_id", buildId.toString(),
-                "dx", request.dx,
-                "dy", request.dy,
-                "dz", request.dz,
-                "task_count", translatedTasks.size(),
-                "message", "Build translated successfully"
-            ));
-
-            LOGGER.info("Translated build {} by ({},{},{}) via API", buildId, request.dx, request.dy, request.dz);
-        }));
-    }
-
-    // GET /api/builds/{id}/preview - Isometric PNG dry-run preview
-    private void registerPreviewBuild() {
-        app.get("/api/builds/{id}/preview", ctx -> handle(ctx, "rendering preview", () -> {
-            UUID buildId = pathUuid(ctx, "id", "build ID");
-            if (buildId == null) {
-                return;
-            }
-
-            Optional<Build> buildOpt = buildService.getBuild(buildId);
-            if (buildOpt.isEmpty()) {
-                ctx.status(404).json(Map.of("error", "Build not found"));
-                return;
-            }
-            Build build = buildOpt.get();
-
-            int scale = IsoRenderer.DEFAULT_SCALE;
-            int terrainMargin = 0;
-            PreviewViewDirection viewDirection = PreviewViewDirection.SOUTH;
-            String scaleParam = ctx.queryParam("iso_scale");
-            if (scaleParam != null && !scaleParam.isBlank()) {
-                try {
-                    scale = Integer.parseInt(scaleParam);
-                } catch (NumberFormatException e) {
-                    ctx.status(400).json(Map.of("error", "iso_scale must be an integer"));
-                    return;
-                }
-                if (scale < IsoRenderer.MIN_SCALE || scale > IsoRenderer.MAX_SCALE) {
-                    ctx.status(400).json(Map.of("error",
-                        "iso_scale must be between " + IsoRenderer.MIN_SCALE + " and " + IsoRenderer.MAX_SCALE));
-                    return;
-                }
-            }
-
-            String terrainMarginParam = ctx.queryParam("terrain_margin");
-            if (terrainMarginParam != null && !terrainMarginParam.isBlank()) {
-                try {
-                    terrainMargin = Integer.parseInt(terrainMarginParam);
-                } catch (NumberFormatException e) {
-                    ctx.status(400).json(Map.of("error", "terrain_margin must be an integer"));
-                    return;
-                }
-                if (terrainMargin < 0 || terrainMargin > MAX_TERRAIN_MARGIN) {
-                    ctx.status(400).json(Map.of("error", "terrain_margin must be between 0 and " + MAX_TERRAIN_MARGIN));
-                    return;
-                }
-            }
-
-            String viewDirectionParam = ctx.queryParam("view_direction");
-            if (viewDirectionParam != null && !viewDirectionParam.isBlank()) {
-                try {
-                    viewDirection = PreviewViewDirection.fromQueryParam(viewDirectionParam);
-                } catch (IllegalArgumentException e) {
-                    ctx.status(400).json(Map.of("error", "view_direction must be one of: south, west, north, east"));
-                    return;
-                }
-            }
-
-            List<BuildTask> tasks = buildService.getTasks(buildId);
-            tasks.sort(Comparator.comparingInt(BuildTask::getTaskOrder));
-            for (BuildTask task : tasks) taskExecutor.validateDimensions(task);
-
-            ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(build.getWorld());
-            ServerLevel serverWorld = worldKey != null ? server.getLevel(worldKey) : null;
-            if (serverWorld == null) {
-                ctx.status(400).json(Map.of("error", "World not loaded: " + build.getWorld()));
-                return;
-            }
-
-            RecordingBlockSink sink = new RecordingBlockSink(serverWorld);
-            int finalScale = scale;
-            int finalTerrainMargin = terrainMargin;
-            PreviewViewDirection finalViewDirection = viewDirection;
-            CompletableFuture<Boolean> allOk = CompletableFuture.supplyAsync(() -> {
-                boolean partial = false;
-                for (BuildTask task : tasks) {
-                    TaskExecutor.TaskExecutionResult result = taskExecutor.executeTask(task, sink);
-                    if (!result.success()) {
-                        partial = true;
-                        LOGGER.warn("Preview dry-run task {} failed: {}", task.getId(), result.errorMessage());
-                    }
-                }
-                return !partial;
-            }, server::execute);
-
-            boolean ok;
-            try {
-                ok = allOk.get();
-            } catch (Exception e) {
-                LOGGER.error("Preview dry-run interrupted", e);
-                ctx.status(500).json(Map.of("error", "Preview execution failed: " + e.getMessage()));
-                return;
-            }
-
-            BlockGrid grid = BlockGrid.from(sink.placedBlocks(), serverWorld, finalTerrainMargin);
-            if (grid.isEmpty()) {
-                ctx.status(204);
-                return;
-            }
-
-            byte[] png = IsoRenderer.renderPng(grid, finalScale, finalViewDirection);
-            ctx.contentType("image/png");
-            if (!ok) {
-                ctx.header("X-Preview-Partial", "true");
-            }
-            ctx.result(png);
-
-            LOGGER.info("Rendered preview for build {} ({} recorded blocks, scale {}, terrain margin {}, view {})",
-                    buildId, sink.placedBlocks().size(), finalScale, finalTerrainMargin, finalViewDirection);
-        }));
-    }
-
-    /**
-     * Checks if stair direction aligns with the longer horizontal dimension.
-     * Only warns if slope > 1 (steep stairs) combined with direction mismatch.
-     */
-    private void checkStairDirection(BuildTask task, JsonNode taskData,
-                                     List<Map<String, Object>> issues) {
-        if (!taskData.has("staircase_direction") ||
-            !taskData.has("start_x") || !taskData.has("end_x") ||
-            !taskData.has("start_y") || !taskData.has("end_y") ||
-            !taskData.has("start_z") || !taskData.has("end_z")) {
-            return;
-        }
-
-        String direction = taskData.get("staircase_direction").asText().toUpperCase();
-        int xSpan = Math.abs(taskData.get("end_x").asInt() - taskData.get("start_x").asInt()) + 1;
-        int ySpan = Math.abs(taskData.get("end_y").asInt() - taskData.get("start_y").asInt()) + 1;
-        int zSpan = Math.abs(taskData.get("end_z").asInt() - taskData.get("start_z").asInt()) + 1;
-
-        boolean directionAlongX = direction.equals("EAST") || direction.equals("WEST");
-        boolean directionAlongZ = direction.equals("NORTH") || direction.equals("SOUTH");
-
-        // Calculate slope along the direction of travel
-        // Only warn if slope > 1 (steep) AND direction doesn't match longer dimension
-        if (directionAlongX && xSpan < zSpan) {
-            double slope = (double) ySpan / xSpan;
-            if (slope > 1) {
-                issues.add(Map.of(
-                    "severity", "warning",
-                    "task_id", task.getId().toString(),
-                    "task_order", task.getTaskOrder(),
-                    "check", "stair_direction_mismatch",
-                    "message", String.format("Staircase direction %s travels along X-axis but X span (%d) < Z span (%d), slope %.1f",
-                        direction, xSpan, zSpan, slope)
-                ));
-            }
-        } else if (directionAlongZ && zSpan < xSpan) {
-            double slope = (double) ySpan / zSpan;
-            if (slope > 1) {
-                issues.add(Map.of(
-                    "severity", "warning",
-                    "task_id", task.getId().toString(),
-                    "task_order", task.getTaskOrder(),
-                    "check", "stair_direction_mismatch",
-                    "message", String.format("Staircase direction %s travels along Z-axis but Z span (%d) < X span (%d), slope %.1f",
-                        direction, zSpan, xSpan, slope)
-                ));
-            }
-        }
-    }
-
-    /**
-     * Checks if a BLOCK_FILL task would overwrite earlier structure tasks.
-     */
-    private void checkFillOverwrite(BuildTask fillTask, JsonNode fillData,
-                                    List<BuildTask> earlierTasks, List<Map<String, Object>> issues) {
-        BoundingBox fillBox = BoundingBox.fromFillBoxRequest(fillData);
-
-        if (fillBox == null) {
-            return;
-        }
-
-        for (BuildTask earlierTask : earlierTasks) {
-            // Skip other fills - overwriting fills is usually intentional
-            if (earlierTask.getTaskType() == TaskType.BLOCK_FILL) {
-                continue;
-            }
-
-            BoundingBox earlierBox =
-                BoundingBox.fromTaskData(earlierTask.getTaskType(), earlierTask.getTaskData());
-
-            if (earlierBox != null && fillBox.intersects(earlierBox)) {
-                issues.add(Map.of(
-                    "severity", "warning",
-                    "task_id", fillTask.getId().toString(),
-                    "task_order", fillTask.getTaskOrder(),
-                    "overlaps_task_id", earlierTask.getId().toString(),
-                    "overlaps_task_order", earlierTask.getTaskOrder(),
-                    "check", "fill_overwrites_structure",
-                    "message", String.format("BLOCK_FILL at order %d would overwrite %s at order %d",
-                        fillTask.getTaskOrder(), earlierTask.getTaskType(), earlierTask.getTaskOrder())
-                ));
-            }
-        }
-    }
-
-    /**
-     * Checks whether a task's bounding box overlaps any task belonging to a different build.
-     */
-    private void checkCrossBuildOverlap(Build build, BuildTask task, UUID currentBuildId,
-                                        List<Map<String, Object>> issues) throws SQLException {
-        if (task.getCoordinates() == null) {
-            return;
-        }
-
-        BoundingBox box = task.getCoordinates();
-        LocationQueryService.LocationQueryRequest request = new LocationQueryService.LocationQueryRequest(
-            build.getWorld(), box.getMinX(), box.getMinY(), box.getMinZ(),
-            box.getMaxX(), box.getMaxY(), box.getMaxZ(), true);
-
-        LocationQueryService.LocationQueryResult result = locationQueryService.queryBuildsByLocation(request);
-
-        for (LocationQueryService.BuildLocationResult buildResult : result.builds) {
-            if (buildResult.build.getId().equals(currentBuildId)) {
-                continue; // Same-build overlaps are covered by checkFillOverwrite
-            }
-
-            String severity = buildResult.build.getStatus() == BuildStatus.COMPLETED ? "error" : "warning";
-
-            for (BuildTask otherTask : buildResult.intersecting_tasks) {
-                issues.add(Map.of(
-                    "severity", severity,
-                    "task_id", task.getId().toString(),
-                    "task_order", task.getTaskOrder(),
-                    "check", "cross_build_overlap",
-                    "overlaps_build_id", buildResult.build.getId().toString(),
-                    "overlaps_build_name", Objects.toString(buildResult.build.getName(), ""),
-                    "overlaps_task_id", otherTask.getId().toString(),
-                    "overlaps_task_order", otherTask.getTaskOrder(),
-                    "message", String.format("Task %d (%s) overlaps with task %d in build '%s' (%s, status %s)",
-                        task.getTaskOrder(), task.getTaskType(), otherTask.getTaskOrder(),
-                        buildResult.build.getName(), buildResult.build.getId(), buildResult.build.getStatus())
-                ));
-            }
-        }
-    }
-
-    /**
-     * Request object for adding a task with optional position.
-     */
-    public static class AddTaskWithOrderRequest {
-        public TaskType task_type;
-        public JsonNode task_data;
-        public String description;
-        public Integer task_order; // Optional: if provided, insert at this position
-
-        public AddTaskWithOrderRequest() {}
-    }
-
-    /**
-     * Request object for translating a build by (dx, dy, dz).
-     */
-    public static class TranslateBuildRequest {
-        public int dx;
-        public int dy;
-        public int dz;
-
-        public TranslateBuildRequest() {}
-    }
-
-    /**
-     * Request object for patching a task.
-     */
-    public static class PatchTaskRequest {
-        public JsonNode task_data; // Partial update, merged with existing
-        public String description; // Full replacement if provided
-
-        public PatchTaskRequest() {}
     }
 }

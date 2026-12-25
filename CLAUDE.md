@@ -8,7 +8,7 @@ A Minecraft 26.4.1 Fabric mod plus a Python Model Context Protocol (MCP) server 
 
 - Java Fabric mod (Javalin REST API) — architecture in `src/CLAUDE.md`
 - Python MCP server (stdio and SSE/streamable HTTP) — `mcp/CLAUDE.md`
-- PostgreSQL for persistent build tasks; in-memory area locks so several MCP conversations can build on one server
+- PostgreSQL for recorded builds (undo/redo, revisions, location queries); in-memory area locks so several MCP conversations can build on one server
 - Optional schematic catalog service on port 7080 with Elasticsearch search — `schematic-service/CLAUDE.md`
 - Optional Starlark build service on port 7090 — `starlark-service/CLAUDE.md`. starlark-to-nbt and nbt-image-gen are git submodules: run `git submodule update --init` after cloning
 - Design docs and OpenAPI contracts in `docs/`; update the matching `openapi-{minecraft,schematics,starlark}.yaml` when changing routes
@@ -26,7 +26,7 @@ curl -X POST http://localhost:7080/index/rebuild   # rebuild schematic search in
 
 Python projects (`mcp/`, `schematic-service/`, `starlark-service/`): run everything from the project directory with `uv run` (e.g. `uv run pytest`; `schematic-service` does not declare pytest, so there use `uv run --with pytest python -m pytest`).
 
-Database integration tests (`DatabaseIntegrationTest`, `AtomicQueueIntegrationTest`, `ProvenanceIntegrationTest`) only run with the `DB_TEST` env var set, and the latter two require a `DB_NAME` containing `test`. Testing practices: `TESTING.md` (extract pure logic from endpoints; avoid mocking heavy Minecraft classes such as `ServerLevel`/`MinecraftServer`).
+Database integration tests (`DatabaseIntegrationTest`, `BuildDatabaseIntegrationTest`, `ProvenanceIntegrationTest`) only run with the `DB_TEST` env var set, and the latter two require a `DB_NAME` containing `test`. Testing practices: `TESTING.md` (extract pure logic from endpoints; avoid mocking heavy Minecraft classes such as `ServerLevel`/`MinecraftServer`).
 
 ## Key Patterns
 
@@ -34,7 +34,7 @@ Database integration tests (`DatabaseIntegrationTest`, `AtomicQueueIntegrationTe
 2. **Thread Safety**: World modifications must run on the server thread. Use `OperationHttp.dispatch` rather than calling `server.execute()` directly, so shutdown can cancel callbacks that haven't started. A new write route must also be added to `OperationHttp.mutation()` and the MCP `tracked_path()`, and must respond through `respond()`/`OperationHttp.respond` so a slow edit returns 202 instead of timing out
 3. **JSON Serialization**: Use Java Records for automatic Jackson serialization of DTOs; the build task system shares one `ObjectMapper` via `buildtask.Json.MAPPER`
 4. **Database Access**: Use repository pattern with connection pooling via HikariCP; shared JDBC helpers live in `repository/JdbcSupport`; multi-statement writes use `*WithConnection` variants so they run in one transaction
-5. **Async Operations**: Use `CompletableFuture` for non-blocking build task execution; endpoints wait on futures via `APIEndpoint.respond()` with an explicit timeout
+5. **Async Operations**: Use `CompletableFuture` for work on the server thread; endpoints wait on futures via `APIEndpoint.respond()` with an explicit timeout
 6. **Error Handling**: Validation/bad-input errors return 400, server-side failures 500, as JSON `{"error": ...}` objects; `BuildTaskEndpoint.handle()` maps `IllegalArgumentException`→400, `IllegalStateException`→409, `SQLException`→500
 7. **World Resolution**: Never inline `ResourceKey.create(Registries.DIMENSION, ...)` — use `WorldResolver.resolveWorldKey()`
 8. **MCP Tool Design**: Each tool handler returns `CallToolResult` with formatted text content. Some clients (Claude Code) show the model only `structuredContent` when a result has it, so dispatch (`server.call_tool`) copies the text summary into it as a leading `text` key (`formatting.with_text_summary`; skipped when the text is a JSON dump). Put hints and warnings in the text, and don't use a top-level `text` key in structured payloads

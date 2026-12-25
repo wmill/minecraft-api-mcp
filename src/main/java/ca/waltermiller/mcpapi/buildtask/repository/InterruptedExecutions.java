@@ -7,18 +7,18 @@ import java.sql.Connection;
 import java.sql.SQLException;
 
 /**
- * Execution only lives in the server process, so a build still IN_PROGRESS (or a task still
- * EXECUTING) at startup was interrupted by a crash or a shutdown that outlived its deadline.
- * Without this sweep such builds would reject every queue edit, execute, and replay forever.
+ * Task queue execution was removed, but a server upgraded mid-build can still hold rows it left
+ * behind: a build still IN_PROGRESS (or a task still EXECUTING) at startup was interrupted.
+ * Without this sweep such builds would look in progress forever.
  */
 public final class InterruptedExecutions {
-    public static final String TASK_ERROR = "Interrupted by server shutdown; inspect the region before executing again";
+    public static final String TASK_ERROR = "Interrupted by server shutdown; inspect the region before building there";
 
     private InterruptedExecutions() {}
 
     public record Recovered(int builds, int tasks) {}
 
-    /** Marks interrupted builds and tasks FAILED; call before any execution can start. */
+    /** Marks interrupted builds and tasks FAILED; call once on startup. */
     public static Recovered fail(DatabaseConfig config) throws SQLException {
         try (Connection connection = config.getConnection()) {
             connection.setAutoCommit(false);

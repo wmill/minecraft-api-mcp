@@ -54,15 +54,11 @@ Use direct writes for small, clear actions after inspection:
 ```bash
 uv run --project mcp python skills/minecraft-http-gateway/scripts/world_ops.py set-block \
   --x 0 --y 64 --z 0 --block-name minecraft:stone
-
-uv run --project mcp python skills/minecraft-http-gateway/scripts/world_ops.py fill \
-  --x1 0 --y1 64 --z1 0 --x2 4 --y2 64 --z2 4 \
-  --block-type minecraft:stone
 ```
 
-Prefer build queues for large fills, clears with `minecraft:air`, or multi-step structures.
+Direct writes cannot be undone. Use a Starlark structure for solid volumes, clears or anything multi-step.
 
-Direct fills are capped at 100,000 blocks. Add `--lock-id <token>` (or set `MINECRAFT_AREA_LOCK_ID`) to every write inside a reserved area.
+Add `--lock-id <token>` (or set `MINECRAFT_AREA_LOCK_ID`) to every write inside a reserved area.
 
 ## Prefabs And Operations
 

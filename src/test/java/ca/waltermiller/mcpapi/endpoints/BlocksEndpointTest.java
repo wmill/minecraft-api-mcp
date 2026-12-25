@@ -59,11 +59,11 @@ class BlocksEndpointTest {
     @Test
     void writePropagatesTokenAndReturnsStructuredConflict() throws Exception {
         var conflict = new ca.waltermiller.mcpapi.arealock.AreaLockException("area_locked", "reserved", Map.of("reservation", Map.of("label", "house")));
-        when(mockCore.fillBox(any(), org.mockito.ArgumentMatchers.eq("owner")))
+        when(mockCore.setBlocks(any(), org.mockito.ArgumentMatchers.eq("owner")))
             .thenReturn(CompletableFuture.failedFuture(conflict));
-        var request = HttpRequest.newBuilder(URI.create(baseUrl + "/api/world/blocks/fill"))
+        var request = HttpRequest.newBuilder(URI.create(baseUrl + "/api/world/blocks/set"))
             .header("Content-Type", "application/json").header("X-Area-Lock-Id", "owner")
-            .POST(HttpRequest.BodyPublishers.ofString("{\"x1\":0,\"y1\":60,\"z1\":0,\"x2\":1,\"y2\":61,\"z2\":1,\"block_type\":\"minecraft:stone\"}"))
+            .POST(HttpRequest.BodyPublishers.ofString("{\"start_x\":0,\"start_y\":60,\"start_z\":0,\"blocks\":[[[{\"block_name\":\"minecraft:stone\"}]]]}"))
             .build();
         var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(409);

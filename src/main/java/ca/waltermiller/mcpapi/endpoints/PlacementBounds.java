@@ -37,10 +37,6 @@ final class PlacementBounds {
         return bounds;
     }
 
-    static AreaBounds of(FillBoxRequest req) {
-        return box(req.x1, req.y1, req.z1, req.x2, req.y2, req.z2);
-    }
-
     static AreaBounds of(DoorRequest req) {
         var facing = PrefabEndpointCore.parseHorizontalDirection(req.facing);
         if (facing == null || req.width <= 0) throw new IllegalArgumentException("Invalid door facing or width");
