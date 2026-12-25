@@ -6,7 +6,6 @@ import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import net.minecraft.nbt.CompoundTag;
 
 /** Records small direct writes (block sets, prefabs) as undoable BLOCK_EDIT builds. */
 final class BlockEditRecorder {
@@ -78,14 +77,4 @@ final class BlockEditRecorder {
             return body;
         }
     }
-}
-
-/** What a direct write changed: snapshots of only the changed cells, relative to the minimum corner of {@code bounds}. */
-record BlockEdit(String world, AreaBounds bounds, int blocks, String mainBlock, CompoundTag before, CompoundTag after) {}
-
-/** A write's result and what it changed; {@code edit} is null when nothing changed or {@code reason} says it wasn't captured. */
-record Edited<T extends OperationResult>(T result, BlockEdit edit, String reason) implements OperationResult {
-    public boolean success() { return result.success(); }
-    public String error() { return result.error(); }
-    public int failureStatus() { return result.failureStatus(); }
 }

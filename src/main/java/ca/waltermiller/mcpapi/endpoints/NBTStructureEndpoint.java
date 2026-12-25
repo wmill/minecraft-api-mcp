@@ -254,14 +254,14 @@ public class NBTStructureEndpoint extends APIEndpoint {
                     boolean success = locks.execute(worldId, writeBounds, lockId, () -> {
                         if (snapshots != null && snapshots.fits(writeBounds)) snapshot.set(RegionSnapshot.capture(world, writeBounds));
                         if (revision != null) {
-                            if (!RegionSnapshot.restore(world, StructureNbt.load(revision.base()), revision.baseBounds())) {
+                            if (!RegionSnapshot.restore(world, revision.base(), revision.baseBounds())) {
                                 throw new IllegalStateException("Clearing build " + replacesId + " back to terrain failed; "
                                     + "inspect the world before retrying");
                             }
                             base.set(RegionSnapshot.capture(world, writeBounds));
                             boolean placed = first.placeInWorld(world, pos, pos, placementData, RandomSource.create(), 2);
                             // Never leave the area cleared: put the replaced build back.
-                            if (!placed) RegionSnapshot.restore(world, StructureNbt.load(snapshot.get()), writeBounds);
+                            if (!placed) RegionSnapshot.restore(world, snapshot.get(), writeBounds);
                             return placed;
                         }
                         return first.placeInWorld(world, pos, pos, placementData, RandomSource.create(), 2);

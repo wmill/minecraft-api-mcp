@@ -97,6 +97,10 @@ the caller's optional area lock:
 - **Older builds.** Builds placed before this feature, or not recorded at all, cannot
   be undone (400).
 
+Blocks come back exactly as saved: floating signs and torches stay, and fence or pane
+connections and waterlogging are not recomputed. Blocks just outside the restored cells do
+react, so a neighbouring fence reconnects and a torch drops if its wall is taken away.
+
 ### Groups (`build_ids`)
 
 `undo_build` and `redo_build` also take `build_ids` (up to 32) instead of `build_id`.

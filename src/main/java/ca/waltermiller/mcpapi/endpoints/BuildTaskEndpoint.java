@@ -303,7 +303,7 @@ public class BuildTaskEndpoint extends APIEndpoint {
                         return RegionSnapshot.only(current, bounds,
                             RegionSnapshot.positions(snapshots.load(buildId, redo).orElseThrow(), bounds));
                     },
-                    snapshot -> RegionSnapshot.restore(world, ca.waltermiller.mcpapi.snapshot.StructureNbt.load(snapshot), bounds),
+                    snapshot -> RegionSnapshot.restore(world, snapshot, bounds),
                     () -> {
                         if (redo) buildService.markRestored(build);
                         else buildService.markReverted(build);
