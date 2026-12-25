@@ -1,31 +1,57 @@
 package ca.waltermiller.mcpapi.endpoints;
 
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
+import ca.waltermiller.mcpapi.buildtask.service.BuildService;
+import ca.waltermiller.mcpapi.operation.OperationHttp;
+import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import io.javalin.Javalin;
+import io.javalin.http.Context;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import net.minecraft.server.MinecraftServer;
 
 public class PrefabEndpoint extends APIEndpoint {
     private static final int TIMEOUT_SECONDS = 10;
 
     private final PrefabEndpointCore core;
+    private final BlockEditRecorder recorder;
 
     public PrefabEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger) {
-        this(app, server, logger, new AreaLockService());
+        this(app, server, logger, new AreaLockService(), null);
     }
 
-    public PrefabEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks) {
+    public PrefabEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks,
+                          SnapshotStore snapshots) {
+        this(app, server, logger, new PrefabEndpointCore(server, logger, locks, snapshots), snapshots);
+    }
+
+    PrefabEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, PrefabEndpointCore core,
+                   SnapshotStore snapshots) {
         super(app, server, logger);
-        this.core = new PrefabEndpointCore(server, logger, locks);
+        this.core = core;
+        this.recorder = new BlockEditRecorder(snapshots, logger);
         init();
+    }
+
+    /** Enables recording prefabs as undoable builds. */
+    public void setBuildService(BuildService buildService) {
+        recorder.setBuildService(buildService);
+    }
+
+    /** Records the finished placement as a build named after its MCP tool, then responds with how to undo it. */
+    private <T extends OperationResult> void place(Context ctx, CompletableFuture<Edited<T>> placement, String tool,
+                                                   String operation, Function<T, Map<String, Object>> fields) {
+        var recorded = placement.thenApplyAsync(edited -> recorder.record(edited, tool), OperationHttp.persistenceExecutor(ctx));
+        respond(ctx, recorded, TIMEOUT_SECONDS, operation, BlockEditRecorder.Recorded::success,
+            BlockEditRecorder.Recorded::error, r -> r.body(fields.apply(r.result())));
     }
 
     private void init() {
         app.post("/api/world/prefabs/door", ctx -> {
             DoorRequest req = ctx.bodyAsClass(DoorRequest.class);
-            respond(ctx, core.placeDoor(req, ctx.header(AreaLockService.HEADER)), TIMEOUT_SECONDS, "door placement",
-                DoorResult::success, DoorResult::error,
+            place(ctx, core.placeDoor(req, ctx.header(AreaLockService.HEADER)), "place_door_line", "door placement",
                 result -> Map.of(
                     "success", true,
                     "world", result.world(),
@@ -38,8 +64,7 @@ public class PrefabEndpoint extends APIEndpoint {
 
         app.post("/api/world/prefabs/stairs", ctx -> {
             StairRequest req = ctx.bodyAsClass(StairRequest.class);
-            respond(ctx, core.placeStairs(req, ctx.header(AreaLockService.HEADER)), TIMEOUT_SECONDS, "stair placement",
-                StairResult::success, StairResult::error,
+            place(ctx, core.placeStairs(req, ctx.header(AreaLockService.HEADER)), "place_stairs", "stair placement",
                 result -> Map.of(
                     "success", true,
                     "world", result.world(),
@@ -51,8 +76,7 @@ public class PrefabEndpoint extends APIEndpoint {
 
         app.post("/api/world/prefabs/window-pane", ctx -> {
             WindowPaneRequest req = ctx.bodyAsClass(WindowPaneRequest.class);
-            respond(ctx, core.placeWindowPane(req, ctx.header(AreaLockService.HEADER)), TIMEOUT_SECONDS, "window pane placement",
-                WindowPaneResult::success, WindowPaneResult::error,
+            place(ctx, core.placeWindowPane(req, ctx.header(AreaLockService.HEADER)), "place_window_pane_wall", "window pane placement",
                 result -> Map.of(
                     "success", true,
                     "world", result.world(),
@@ -64,8 +88,7 @@ public class PrefabEndpoint extends APIEndpoint {
 
         app.post("/api/world/prefabs/torch", ctx -> {
             TorchRequest req = ctx.bodyAsClass(TorchRequest.class);
-            respond(ctx, core.placeTorch(req, ctx.header(AreaLockService.HEADER)), TIMEOUT_SECONDS, "torch placement",
-                TorchResult::success, TorchResult::error,
+            place(ctx, core.placeTorch(req, ctx.header(AreaLockService.HEADER)), "place_torch", "torch placement",
                 result -> {
                     Map<String, Object> response = new HashMap<>(Map.of(
                         "success", true,
@@ -83,8 +106,7 @@ public class PrefabEndpoint extends APIEndpoint {
 
         app.post("/api/world/prefabs/sign", ctx -> {
             SignRequest req = ctx.bodyAsClass(SignRequest.class);
-            respond(ctx, core.placeSign(req, ctx.header(AreaLockService.HEADER)), TIMEOUT_SECONDS, "sign placement",
-                SignResult::success, SignResult::error,
+            place(ctx, core.placeSign(req, ctx.header(AreaLockService.HEADER)), "place_sign", "sign placement",
                 result -> {
                     Map<String, Object> response = new HashMap<>(Map.of(
                         "success", true,
@@ -105,8 +127,7 @@ public class PrefabEndpoint extends APIEndpoint {
 
         app.post("/api/world/prefabs/ladder", ctx -> {
             LadderRequest req = ctx.bodyAsClass(LadderRequest.class);
-            respond(ctx, core.placeLadder(req, ctx.header(AreaLockService.HEADER)), TIMEOUT_SECONDS, "ladder placement",
-                LadderResult::success, LadderResult::error,
+            place(ctx, core.placeLadder(req, ctx.header(AreaLockService.HEADER)), "place_ladder", "ladder placement",
                 result -> Map.of(
                     "success", true,
                     "world", result.world(),

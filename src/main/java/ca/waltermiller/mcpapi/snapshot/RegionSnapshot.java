@@ -61,6 +61,22 @@ public final class RegionSnapshot {
             .collect(Collectors.toSet());
     }
 
+    /** World positions whose block state or block entity data differs between two snapshots of the same bounds. */
+    public static Set<BlockPos> changed(CompoundTag before, CompoundTag after, AreaBounds bounds) {
+        Map<BlockPos, List<CompoundTag>> old = contents(before, bounds);
+        return contents(after, bounds).entrySet().stream().filter(e -> !e.getValue().equals(old.get(e.getKey())))
+            .map(Map.Entry::getKey).collect(Collectors.toSet());
+    }
+
+    private static Map<BlockPos, List<CompoundTag>> contents(CompoundTag snapshot, AreaBounds bounds) {
+        ListTag palette = firstPalette(snapshot);
+        BlockPos origin = min(bounds);
+        Map<BlockPos, List<CompoundTag>> byPos = new HashMap<>();
+        snapshot.getListOrEmpty("blocks").compoundStream().forEach(entry -> byPos.put(worldPos(entry, origin),
+            List.of(palette.getCompoundOrEmpty(entry.getIntOr("state", 0)), entry.getCompoundOrEmpty("nbt"))));
+        return byPos;
+    }
+
     private static BlockPos worldPos(CompoundTag entry, BlockPos origin) {
         ListTag local = entry.getListOrEmpty("pos");
         return origin.offset(local.getIntOr(0, 0), local.getIntOr(1, 0), local.getIntOr(2, 0));

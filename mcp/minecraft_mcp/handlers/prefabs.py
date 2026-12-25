@@ -20,6 +20,11 @@ from ..utils.formatting import (
 )
 
 
+def _with_undo(text: str, result: dict) -> str:
+    """The text followed by how to undo the placement, when the mod says."""
+    return "\n".join(line for line in (text, undo_hint(result)) if line)
+
+
 async def handle_place_nbt_structure(
     api_client: MinecraftAPIClient,
     nbt_file_data: str,
@@ -125,7 +130,7 @@ async def handle_place_door_line(
         
         if result.get("success"):
             location = f"at ({start_x}, {start_y}, {start_z})"
-            return format_success_with_count("placed", width, "door(s)", location)
+            return format_success_with_count("placed", width, "door(s)", location, undo_hint(result))
         else:
             return CallToolResult(
                 content=[TextContent(type="text", text=f"❌ Failed to place doors: {result}")]
@@ -182,7 +187,7 @@ async def handle_place_stairs(
             blocks_placed = result.get("blocks_placed", "unknown")
             location = f"from ({start_x}, {start_y}, {start_z}) to ({end_x}, {end_y}, {end_z})"
             response_text = f"✅ Successfully built staircase with {blocks_placed} blocks {location}"
-            return format_success_response(response_text)
+            return format_success_response(_with_undo(response_text, result))
         else:
             return CallToolResult(
                 content=[TextContent(type="text", text=f"❌ Failed to place stairs: {result}")]
@@ -232,9 +237,9 @@ async def handle_place_window_pane_wall(
         )
         
         if result.get("success"):
-            blocks_placed = result.get("blocks_placed", "unknown")
+            panes_placed = result.get("panes_placed", "unknown")
             location = f"from ({start_x}, {start_y}, {start_z}) to ({end_x}, {start_y + height - 1}, {end_z})"
-            return format_success_with_count("placed", blocks_placed, "pane(s)", location)
+            return format_success_with_count("placed", panes_placed, "pane(s)", location, undo_hint(result))
         else:
             return CallToolResult(
                 content=[TextContent(type="text", text=f"❌ Failed to place window panes: {result}")]
@@ -276,7 +281,7 @@ async def handle_place_torch(
         
         if result.get("success"):
             position = {"x": x, "y": y, "z": z}
-            return format_success_with_position("placed", block_type, position)
+            return format_success_with_position("placed", block_type, position, undo_hint(result))
         else:
             return CallToolResult(
                 content=[TextContent(type="text", text=f"❌ Failed to place torch: {result}")]
@@ -329,10 +334,8 @@ async def handle_place_sign(
         
         if result.get("success"):
             position = {"x": x, "y": y, "z": z}
-            extra_info = None
-            if front_lines:
-                extra_info = f"Text: {' / '.join(front_lines)}"
-            return format_success_with_position("placed", block_type, position, extra_info)
+            text = f"Text: {' / '.join(front_lines)}" if front_lines else ""
+            return format_success_with_position("placed", block_type, position, _with_undo(text, result))
         else:
             return CallToolResult(
                 content=[TextContent(type="text", text=f"❌ Failed to place sign: {result}")]
@@ -389,7 +392,7 @@ async def handle_place_ladder(
             response_text += f"Facing: {ladder_facing}\n"
             response_text += f"Block Type: {block_type}"
             
-            return format_success_response(response_text)
+            return format_success_response(_with_undo(response_text, result))
         else:
             return CallToolResult(
                 content=[TextContent(type="text", text=f"❌ Failed to place ladder: {result}")]

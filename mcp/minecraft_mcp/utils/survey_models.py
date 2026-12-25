@@ -82,7 +82,7 @@ class BuildOverlaps(BaseModel):
     entries: list[Build]
     # Terrain-smoothing builds, left out of total: grading under a footprint is expected.
     terrain: BuildGroup | None = None
-    # set_blocks edits, left out of total: usually fixes to a build already listed.
+    # set_blocks and prefab edits, left out of total: usually fixes to a build already listed.
     edits: BuildGroup | None = None
 
 

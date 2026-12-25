@@ -87,13 +87,13 @@ public class APIServer {
         }
         BlocksEndpoint blocksEndpoint = new BlocksEndpoint(app, server, logger, locks, snapshots);
         NBTStructureEndpoint nbtEndpoint = new NBTStructureEndpoint(app, server, logger, locks, surveyOccupancy, snapshots);
-        new PrefabEndpoint(app, server, logger, locks);
+        PrefabEndpoint prefabEndpoint = new PrefabEndpoint(app, server, logger, locks, snapshots);
         new RainFireEndpoint(app, server, logger, locks);
         TerrainSmoothEndpoint terrainEndpoint = new TerrainSmoothEndpoint(app, server, logger, locks, surveyOccupancy, snapshots);
 
         // Initialize build task management system
         try {
-            initializeBuildTaskSystem(app, server, logger, blocksEndpoint, nbtEndpoint, terrainEndpoint, locks, surveyOccupancy, snapshots,
+            initializeBuildTaskSystem(app, server, logger, blocksEndpoint, prefabEndpoint, nbtEndpoint, terrainEndpoint, locks, surveyOccupancy, snapshots,
                 accessEndpoint, regionEndpoint);
         } catch (SQLException | RuntimeException e) {
             logger.error("Failed to initialize build task system", e);
@@ -105,7 +105,7 @@ public class APIServer {
     }
     
     private static void initializeBuildTaskSystem(Javalin app, MinecraftServer server, org.slf4j.Logger logger,
-                                                   BlocksEndpoint blocksEndpoint, NBTStructureEndpoint nbtEndpoint, TerrainSmoothEndpoint terrainEndpoint,
+                                                   BlocksEndpoint blocksEndpoint, PrefabEndpoint prefabEndpoint, NBTStructureEndpoint nbtEndpoint, TerrainSmoothEndpoint terrainEndpoint,
                                                    AreaLockService locks,
                                                    ca.waltermiller.mcpapi.survey.SurveyOccupancy surveyOccupancy,
                                                    SnapshotStore snapshots,
@@ -133,6 +133,7 @@ public class APIServer {
         
         // Wire build service into NBT endpoint for spatial record-keeping
         blocksEndpoint.setBuildService(buildService);
+        prefabEndpoint.setBuildService(buildService);
         nbtEndpoint.setBuildService(buildService);
         terrainEndpoint.setBuildService(buildService);
         surveyOccupancy.setBuildRepository(buildRepository);

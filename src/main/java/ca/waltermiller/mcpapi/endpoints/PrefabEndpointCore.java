@@ -3,9 +3,11 @@ package ca.waltermiller.mcpapi.endpoints;
 import java.util.List;
 import java.util.ArrayList;
 import net.minecraft.world.level.block.entity.SignTextSlot;
+import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.preview.BlockSink;
 import ca.waltermiller.mcpapi.preview.WorldBlockSink;
+import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -37,6 +39,9 @@ import net.minecraft.world.level.block.state.properties.RotationSegment;
 import net.minecraft.world.level.block.state.properties.StairsShape;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Core prefab operations that can be used both programmatically and by HTTP endpoints.
@@ -51,15 +56,36 @@ public class PrefabEndpointCore {
     private final AreaLockService locks;
     private final MinecraftServer server;
     private final org.slf4j.Logger logger;
+    private final SnapshotStore snapshots;
 
     public PrefabEndpointCore(MinecraftServer server, org.slf4j.Logger logger) {
-        this(server, logger, new AreaLockService());
+        this(server, logger, new AreaLockService(), null);
     }
 
-    public PrefabEndpointCore(MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks) {
+    public PrefabEndpointCore(MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks,
+                              SnapshotStore snapshots) {
         this.locks = locks;
         this.server = server;
         this.logger = logger;
+        this.snapshots = snapshots;
+    }
+
+    /** Runs one placement on the server thread inside the area lock, keeping what it changed. */
+    private <T extends OperationResult> CompletableFuture<Edited<T>> submit(String worldName, String lockId,
+            Supplier<AreaBounds> bounds, String mainBlock, BiFunction<BlockSink, ResourceKey<Level>, T> place,
+            Function<String, T> badRequest) {
+        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(worldName);
+        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
+        if (world == null) {
+            return CompletableFuture.completedFuture(new Edited<>(badRequest.apply("Unknown world: " + worldKey), null, null));
+        }
+        String worldId = worldKey.identifier().toString();
+        CompletableFuture<Edited<T>> future = new CompletableFuture<>();
+        GuardedPlacement.submit(server::execute, locks, worldId, lockId, bounds, () -> {
+            UndoableBlockSink sink = new UndoableBlockSink(world, bounds.get(), snapshots);
+            return sink.finish(place.apply(sink, worldKey), worldId, mainBlock);
+        }, Edited::success, future);
+        return future;
     }
 
     /**
@@ -82,24 +108,10 @@ public class PrefabEndpointCore {
     /**
      * Place door prefab
      */
-    public CompletableFuture<DoorResult> placeDoor(DoorRequest request) {
-        return placeDoor(request, null);
-    }
-
-    public CompletableFuture<DoorResult> placeDoor(DoorRequest request, String lockId) {
-        CompletableFuture<DoorResult> future = new CompletableFuture<>();
-
-        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
-
-        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
-        if (world == null) {
-            future.complete(new DoorResult(false, "Unknown world: " + worldKey, null, 0, null, null, false, 400));
-            return future;
-        }
-
-        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
-            () -> PlacementBounds.of(request), () -> placeDoorInto(new WorldBlockSink(world), request, worldKey), DoorResult::success, future);
-        return future;
+    public CompletableFuture<Edited<DoorResult>> placeDoor(DoorRequest request, String lockId) {
+        return submit(request.world, lockId, () -> PlacementBounds.of(request), request.block_type,
+            (sink, worldKey) -> placeDoorInto(sink, request, worldKey),
+            error -> new DoorResult(false, error, null, 0, null, null, false, 400));
     }
 
     /**
@@ -180,24 +192,10 @@ public class PrefabEndpointCore {
     /**
      * Place stairs prefab
      */
-    public CompletableFuture<StairResult> placeStairs(StairRequest request) {
-        return placeStairs(request, null);
-    }
-
-    public CompletableFuture<StairResult> placeStairs(StairRequest request, String lockId) {
-        CompletableFuture<StairResult> future = new CompletableFuture<>();
-
-        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
-
-        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
-        if (world == null) {
-            future.complete(new StairResult(false, "Unknown world: " + worldKey, null, 0, null, false, 400));
-            return future;
-        }
-
-        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
-            () -> PlacementBounds.of(request), () -> placeStairsInto(new WorldBlockSink(world), request, worldKey), StairResult::success, future);
-        return future;
+    public CompletableFuture<Edited<StairResult>> placeStairs(StairRequest request, String lockId) {
+        return submit(request.world, lockId, () -> PlacementBounds.of(request), request.stair_type,
+            (sink, worldKey) -> placeStairsInto(sink, request, worldKey),
+            error -> new StairResult(false, error, null, 0, null, false, 400));
     }
 
     public StairResult placeStairsInto(BlockSink sink, StairRequest request, ResourceKey<Level> worldKey) {
@@ -236,24 +234,10 @@ public class PrefabEndpointCore {
     /**
      * Place window pane wall prefab
      */
-    public CompletableFuture<WindowPaneResult> placeWindowPane(WindowPaneRequest request) {
-        return placeWindowPane(request, null);
-    }
-
-    public CompletableFuture<WindowPaneResult> placeWindowPane(WindowPaneRequest request, String lockId) {
-        CompletableFuture<WindowPaneResult> future = new CompletableFuture<>();
-
-        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
-
-        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
-        if (world == null) {
-            future.complete(new WindowPaneResult(false, "Unknown world: " + worldKey, null, 0, null, false, 400));
-            return future;
-        }
-
-        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
-            () -> PlacementBounds.of(request), () -> placeWindowPaneInto(new WorldBlockSink(world), request, worldKey), WindowPaneResult::success, future);
-        return future;
+    public CompletableFuture<Edited<WindowPaneResult>> placeWindowPane(WindowPaneRequest request, String lockId) {
+        return submit(request.world, lockId, () -> PlacementBounds.of(request), request.block_type,
+            (sink, worldKey) -> placeWindowPaneInto(sink, request, worldKey),
+            error -> new WindowPaneResult(false, error, null, 0, null, false, 400));
     }
 
     public WindowPaneResult placeWindowPaneInto(BlockSink sink, WindowPaneRequest request, ResourceKey<Level> worldKey) {
@@ -293,24 +277,10 @@ public class PrefabEndpointCore {
     /**
      * Place torch prefab
      */
-    public CompletableFuture<TorchResult> placeTorch(TorchRequest request) {
-        return placeTorch(request, null);
-    }
-
-    public CompletableFuture<TorchResult> placeTorch(TorchRequest request, String lockId) {
-        CompletableFuture<TorchResult> future = new CompletableFuture<>();
-
-        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
-
-        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
-        if (world == null) {
-            future.complete(new TorchResult(false, "Unknown world: " + worldKey, null, null, null, false, null, 400));
-            return future;
-        }
-
-        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
-            () -> PlacementBounds.of(request), () -> placeTorchInto(new WorldBlockSink(world), request, worldKey), TorchResult::success, future);
-        return future;
+    public CompletableFuture<Edited<TorchResult>> placeTorch(TorchRequest request, String lockId) {
+        return submit(request.world, lockId, () -> PlacementBounds.of(request), request.block_type,
+            (sink, worldKey) -> placeTorchInto(sink, request, worldKey),
+            error -> new TorchResult(false, error, null, null, null, false, null, 400));
     }
 
     public TorchResult placeTorchInto(BlockSink sink, TorchRequest request, ResourceKey<Level> worldKey) {
@@ -382,24 +352,10 @@ public class PrefabEndpointCore {
     /**
      * Place sign prefab
      */
-    public CompletableFuture<SignResult> placeSign(SignRequest request) {
-        return placeSign(request, null);
-    }
-
-    public CompletableFuture<SignResult> placeSign(SignRequest request, String lockId) {
-        CompletableFuture<SignResult> future = new CompletableFuture<>();
-
-        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
-
-        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
-        if (world == null) {
-            future.complete(new SignResult(false, "Unknown world: " + worldKey, null, null, null, null, null, null, false, 400));
-            return future;
-        }
-
-        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
-            () -> PlacementBounds.of(request), () -> placeSignInto(new WorldBlockSink(world), request, worldKey), SignResult::success, future);
-        return future;
+    public CompletableFuture<Edited<SignResult>> placeSign(SignRequest request, String lockId) {
+        return submit(request.world, lockId, () -> PlacementBounds.of(request), request.block_type,
+            (sink, worldKey) -> placeSignInto(sink, request, worldKey),
+            error -> new SignResult(false, error, null, null, null, null, null, null, false, 400));
     }
 
     public SignResult placeSignInto(BlockSink sink, SignRequest request, ResourceKey<Level> worldKey) {
@@ -527,24 +483,10 @@ public class PrefabEndpointCore {
     /**
      * Place ladder prefab
      */
-    public CompletableFuture<LadderResult> placeLadder(LadderRequest request) {
-        return placeLadder(request, null);
-    }
-
-    public CompletableFuture<LadderResult> placeLadder(LadderRequest request, String lockId) {
-        CompletableFuture<LadderResult> future = new CompletableFuture<>();
-
-        ResourceKey<Level> worldKey = WorldResolver.resolveWorldKey(request.world);
-
-        ServerLevel world = worldKey != null ? server.getLevel(worldKey) : null;
-        if (world == null) {
-            future.complete(new LadderResult(false, "Unknown world: " + worldKey, null, 0, null, null, null, 400));
-            return future;
-        }
-
-        GuardedPlacement.submit(server::execute, locks, worldKey.identifier().toString(), lockId,
-            () -> PlacementBounds.of(request), () -> placeLadderInto(new WorldBlockSink(world), request, worldKey), LadderResult::success, future);
-        return future;
+    public CompletableFuture<Edited<LadderResult>> placeLadder(LadderRequest request, String lockId) {
+        return submit(request.world, lockId, () -> PlacementBounds.of(request), request.block_type,
+            (sink, worldKey) -> placeLadderInto(sink, request, worldKey),
+            error -> new LadderResult(false, error, null, 0, null, null, null, 400));
     }
 
     public LadderResult placeLadderInto(BlockSink sink, LadderRequest request, ResourceKey<Level> worldKey) {

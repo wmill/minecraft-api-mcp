@@ -1162,7 +1162,7 @@ TOOL_UNDO_BUILD = Tool(
     name="undo_build",
     description=(
         "Undo a recorded change (place_nbt_structure, place_schematic, place_starlark_structure, smooth_terrain, "
-        "set_blocks) by restoring its saved blocks. The build becomes REVERTED; redo_build restores the state just before undo. Entities the "
+        "set_blocks, or a door, stairs, window, torch, sign or ladder tool) by restoring its saved blocks. The build becomes REVERTED; redo_build restores the state just before undo. Entities the "
         "placement spawned are not removed. Fails with undo_conflict when later recorded builds overlap, since "
         "restoring would erase them; pass force=true only when that is intended. "
         "Pass build_ids instead of build_id to undo several builds (e.g. place_many's undo_order, last placed "
