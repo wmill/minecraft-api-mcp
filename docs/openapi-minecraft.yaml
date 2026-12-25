@@ -2670,10 +2670,12 @@ components:
           $ref: "#/components/schemas/World"
         x:
           type: number
+          description: A whole number means the centre of that block (10 becomes 10.5); a fractional one is used exactly
         y:
           type: number
         z:
           type: number
+          description: Centred like x
         count:
           type: integer
           minimum: 1
@@ -2718,7 +2720,7 @@ components:
         health: {type: number, minimum: 1, maximum: 1024, description: Defaults to max health when max_health is set}
         equipment:
           type: object
-          description: Item id per slot (mainhand, offhand, head, chest, legs, feet, body, saddle)
+          description: Item id per slot (mainhand, offhand, head, chest, legs, feet, body, saddle). Armor stands get arms when given a hand item.
           additionalProperties: {type: string}
           example: {mainhand: "minecraft:diamond_sword", head: "minecraft:carved_pumpkin"}
         drop_equipment: {type: boolean, default: false, description: Drop chance for given gear is 0 unless true}
@@ -2867,6 +2869,21 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/BlockData"
+        signs:
+          type: array
+          description: Text of every sign in the chunk (standing, wall and hanging); empty when there are none
+          items:
+            type: object
+            properties:
+              x: {type: integer}
+              y: {type: integer}
+              z: {type: integer}
+              front_lines:
+                type: array
+                items: {type: string}
+              back_lines:
+                type: array
+                items: {type: string}
 
     FillBoxRequest:
       type: object
@@ -3232,7 +3249,7 @@ components:
           example: minecraft:torch
         facing:
           type: string
-          description: Required for wall torches (north/south/east/west)
+          description: For wall torches, direction away from the wall (north/south/east/west). Detected from adjacent solid blocks when omitted
       required: [x, y, z, block_type]
 
     TorchResponse:
@@ -3277,12 +3294,12 @@ components:
             type: string
         facing:
           type: string
-          description: For wall signs
+          description: For wall signs, away from the wall; for wall hanging signs, along the wall. Detected from adjacent solid blocks when omitted
         rotation:
           type: integer
           minimum: 0
           maximum: 15
-          description: For standing signs
+          description: For standing and ceiling hanging signs
         glowing:
           type: boolean
           default: false
@@ -3301,7 +3318,7 @@ components:
           type: string
         sign_type:
           type: string
-          enum: [wall, standing]
+          enum: [wall, standing, hanging, wall_hanging]
         glowing:
           type: boolean
         facing:

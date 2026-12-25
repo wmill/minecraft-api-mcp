@@ -99,7 +99,7 @@ See [world render](../docs/world-render.md).
 - `place_stairs` - Build a wide staircase between two points with automatically calculated stair block facing
 - `place_window_pane_wall` - Create a vertical wall of window panes between two points with automatic connection states
 - `place_torch` - Place a single torch (ground or wall-mounted) at specified coordinates.
-- `place_sign` - Place a single sign (wall or standing) with custom text on front and back.
+- `place_sign` - Place a single sign (wall, standing or hanging) with custom text on front and back.
 - `place_ladder` - Place a vertical ladder structure at specified coordinates with automatic attachment validation
 
 ### Queued build tasks

@@ -60,6 +60,14 @@ final class EntitySpawnSpec {
         return req.spread != null ? req.spread : DEFAULT_SPREAD;
     }
 
+    /**
+     * Horizontal spawn coordinate: a whole number names a block and becomes its centre (as in
+     * {@code /summon}); a fractional one is already an exact position and is kept.
+     */
+    static double centred(double coordinate) {
+        return coordinate == Math.rint(coordinate) ? coordinate + 0.5 : coordinate;
+    }
+
     private static int validateTree(String type, SpawnOptions options, int depth) {
         if (depth > MAX_PASSENGER_DEPTH) {
             throw new IllegalArgumentException("Invalid passengers: stack deeper than " + MAX_PASSENGER_DEPTH);

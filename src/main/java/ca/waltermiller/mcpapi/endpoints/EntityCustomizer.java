@@ -27,6 +27,7 @@ import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.cubemob.Slime;
 import net.minecraft.world.entity.npc.villager.VillagerData;
@@ -225,6 +226,9 @@ final class EntityCustomizer {
         }
         for (Map.Entry<String, String> entry : o.equipment.entrySet()) {
             EquipmentSlot slot = EquipmentSlot.byName(entry.getKey());
+            if (living instanceof ArmorStand stand && slot.getType() == EquipmentSlot.Type.HAND) {
+                stand.setShowArms(true); // stands have no arms by default and refuse hand items without them
+            }
             if (!living.canUseSlot(slot)) {
                 skip.add("equipment." + entry.getKey());
                 continue;

@@ -17,11 +17,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CeilingHangingSignBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.StandingSignBlock;
+import net.minecraft.world.level.block.WallHangingSignBlock;
 import net.minecraft.world.level.block.WallSignBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
@@ -31,6 +33,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.RotationSegment;
 import net.minecraft.world.level.block.state.properties.StairsShape;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -337,16 +340,16 @@ public class PrefabEndpointCore {
                         return new TorchResult(false, "Invalid facing direction. Must be north, south, east, or west", null, null, null, false, null, 400);
                     }
 
-                    BlockPos attachPos = pos.relative(facing);
+                    BlockPos attachPos = pos.relative(facing.getOpposite());
                     if (!sink.getBlockState(attachPos).isRedstoneConductor(sink.world(), attachPos)) {
-                        logger.error("No solid block to attach wall torch to in " + facing.getSerializedName() + " direction, doing it anyways.");
+                        logger.error("No solid block to attach wall torch to in " + facing.getOpposite().getSerializedName() + " direction, doing it anyways.");
                     }
                 } else {
                     Direction[] directions = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
                     for (Direction dir : directions) {
                         BlockPos attachPos = pos.relative(dir);
                         if (sink.getBlockState(attachPos).isRedstoneConductor(sink.world(), attachPos)) {
-                            facing = dir;
+                            facing = dir.getOpposite(); // a torch faces away from its wall
                             break;
                         }
                     }
@@ -406,10 +409,11 @@ public class PrefabEndpointCore {
         }
 
         Block block = BuiltInRegistries.BLOCK.getValue(blockId);
-        boolean isWallSign = block instanceof WallSignBlock;
-        boolean isStandingSign = block instanceof StandingSignBlock && !isWallSign;
+        boolean isWallHangingSign = block instanceof WallHangingSignBlock;
+        boolean isWallSign = block instanceof WallSignBlock || isWallHangingSign;
+        boolean isCeilingHangingSign = block instanceof CeilingHangingSignBlock;
 
-        if (!isWallSign && !isStandingSign) {
+        if (!isWallSign && !isCeilingHangingSign && !(block instanceof StandingSignBlock)) {
             return new SignResult(false, "Block is not a sign: " + request.block_type, null, null, null, null, null, null, false, 400);
         }
 
@@ -441,7 +445,8 @@ public class PrefabEndpointCore {
                     for (Direction dir : directions) {
                         BlockPos attachPos = pos.relative(dir);
                         if (sink.getBlockState(attachPos).isRedstoneConductor(sink.world(), attachPos)) {
-                            facing = dir;
+                            // A sign faces away from its wall; a hanging sign's bracket meets the wall sideways
+                            facing = isWallHangingSign ? dir.getClockWise() : dir.getOpposite();
                             break;
                         }
                     }
@@ -459,24 +464,48 @@ public class PrefabEndpointCore {
                 applySignText(sink, pos, request);
 
                 Map<String, Integer> position = Map.of("x", request.x, "y", request.y, "z", request.z);
-                return new SignResult(true, null, worldKey.identifier().toString(), position, request.block_type, "wall", facing.getSerializedName(), null, request.glowing != null ? request.glowing : false);
+                return new SignResult(true, null, worldKey.identifier().toString(), position, request.block_type, isWallHangingSign ? "wall_hanging" : "wall", facing.getSerializedName(), null, request.glowing != null ? request.glowing : false);
             } else {
                 int rotation = request.rotation != null ? request.rotation : 0;
                 rotation = Math.max(0, Math.min(MAX_SIGN_ROTATION, rotation));
 
                 signState = block.defaultBlockState()
                     .setValue(BlockStateProperties.ROTATION_16, rotation);
+                if (isCeilingHangingSign) {
+                    signState = signState.setValue(BlockStateProperties.ATTACHED, chainsMeetInMiddle(sink, pos, rotation));
+                }
 
                 sink.setBlockState(pos, signState);
                 applySignText(sink, pos, request);
 
                 Map<String, Integer> position = Map.of("x", request.x, "y", request.y, "z", request.z);
-                return new SignResult(true, null, worldKey.identifier().toString(), position, request.block_type, "standing", null, rotation, request.glowing != null ? request.glowing : false);
+                return new SignResult(true, null, worldKey.identifier().toString(), position, request.block_type, isCeilingHangingSign ? "hanging" : "standing", null, rotation, request.glowing != null ? request.glowing : false);
             }
         } catch (Exception e) {
             logger.error("Error placing sign", e);
             return new SignResult(false, "Exception during sign placement: " + e.getMessage(), null, null, null, null, null, null, false);
         }
+    }
+
+    /**
+     * The {@code attached} state vanilla picks for a ceiling hanging sign: two straight chains under a
+     * full block or a parallel hanging sign, chains meeting in a V under anything narrower or when diagonal.
+     */
+    private static boolean chainsMeetInMiddle(BlockSink sink, BlockPos pos, int rotation) {
+        Direction direction = RotationSegment.convertToDirection(rotation).orElse(null);
+        if (direction == null) {
+            return true;
+        }
+        BlockPos abovePos = pos.above();
+        BlockState above = sink.getBlockState(abovePos);
+        if (above.getBlock() instanceof WallHangingSignBlock) {
+            return above.getValue(WallHangingSignBlock.FACING).getAxis() != direction.getAxis();
+        }
+        if (above.getBlock() instanceof CeilingHangingSignBlock) {
+            return RotationSegment.convertToDirection(above.getValue(CeilingHangingSignBlock.ROTATION))
+                .map(other -> other.getAxis() != direction.getAxis()).orElse(true);
+        }
+        return !Block.isFaceFull(above.getCollisionShape(sink.world(), abovePos), Direction.DOWN);
     }
 
     void applySignText(BlockSink sink, BlockPos pos, SignRequest request) {
