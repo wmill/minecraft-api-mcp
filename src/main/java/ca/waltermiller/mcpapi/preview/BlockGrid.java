@@ -8,19 +8,27 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
 
 /**
  * Sparse voxel container built from RecordingBlockSink.placedBlocks(). Stores
  * block identifier strings (e.g. "minecraft:stone") keyed by BlockPos, along
- * with the enclosing bounding box.
+ * with the enclosing bounding box and the {@link LightFixture} of each torch or lantern.
  */
 public final class BlockGrid {
     private final Map<BlockPos, String> cells;
+    private final Map<BlockPos, LightFixture> fixtures;
     private final int minX, minY, minZ;
     private final int maxX, maxY, maxZ;
 
     public BlockGrid(Map<BlockPos, String> cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        this(cells, Map.of(), minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    private BlockGrid(Map<BlockPos, String> cells, Map<BlockPos, LightFixture> fixtures,
+                      int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         this.cells = cells;
+        this.fixtures = fixtures;
         this.minX = minX;
         this.minY = minY;
         this.minZ = minZ;
@@ -44,20 +52,41 @@ public final class BlockGrid {
 
     static BlockGrid from(Map<BlockPos, BlockState> placed, Function<BlockPos, BlockState> terrainLookup, int terrainMargin) {
         Map<BlockPos, String> placedIds = new LinkedHashMap<>(placed.size());
-        for (Map.Entry<BlockPos, BlockState> entry : placed.entrySet()) {
-            String id = BuiltInRegistries.BLOCK.getKey(entry.getValue().getBlock()).toString();
-            if (!isAir(id)) {
-                placedIds.put(entry.getKey(), id);
-            }
-        }
-
+        // Terrain is looked up first, then overridden by the placed blocks.
+        Map<BlockPos, LightFixture> fixtures = new HashMap<>();
         Function<BlockPos, String> terrainIdLookup = terrainLookup == null
                 ? null
                 : pos -> {
                     BlockState state = terrainLookup.apply(pos);
-                    return state == null ? null : BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+                    if (state == null) return null;
+                    String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+                    if (!placed.containsKey(pos)) addFixture(fixtures, pos, id, state);
+                    return id;
                 };
-        return fromIds(placedIds, terrainIdLookup, terrainMargin);
+        for (Map.Entry<BlockPos, BlockState> entry : placed.entrySet()) {
+            String id = BuiltInRegistries.BLOCK.getKey(entry.getValue().getBlock()).toString();
+            if (!isAir(id)) {
+                placedIds.put(entry.getKey(), id);
+                addFixture(fixtures, entry.getKey(), id, entry.getValue());
+            }
+        }
+        return fromIds(placedIds, terrainIdLookup, terrainMargin).withFixtures(fixtures);
+    }
+
+    private static void addFixture(Map<BlockPos, LightFixture> fixtures, BlockPos pos, String id, BlockState state) {
+        Map<String, String> properties = new HashMap<>();
+        for (Property<?> property : state.getProperties()) {
+            properties.put(property.getName(), state.getValue(property).toString());
+        }
+        LightFixture fixture = LightFixture.of(id, properties);
+        if (fixture != null) {
+            fixtures.put(pos, fixture);
+        }
+    }
+
+    /** This grid with some of its cells drawn as torches or lanterns. */
+    BlockGrid withFixtures(Map<BlockPos, LightFixture> fixtures) {
+        return new BlockGrid(cells, Map.copyOf(fixtures), minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     static BlockGrid fromIds(Map<BlockPos, String> placed, Function<BlockPos, String> terrainLookup, int terrainMargin) {
@@ -100,6 +129,7 @@ public final class BlockGrid {
         int newDepth = viewDirection == PreviewViewDirection.NORTH ? d : w;
 
         Map<BlockPos, String> rotatedCells = new HashMap<>(cells.size());
+        Map<BlockPos, LightFixture> rotatedFixtures = new HashMap<>(fixtures.size());
         for (Map.Entry<BlockPos, String> entry : cells.entrySet()) {
             BlockPos pos = entry.getKey();
             int cx = pos.getX() - minX;
@@ -112,9 +142,14 @@ public final class BlockGrid {
                 case EAST -> { rx = d - 1 - cz;  rz = cx; }
                 default -> throw new IllegalStateException("unreachable");
             }
-            rotatedCells.put(new BlockPos(rx, pos.getY(), rz), entry.getValue());
+            BlockPos rotatedPos = new BlockPos(rx, pos.getY(), rz);
+            rotatedCells.put(rotatedPos, entry.getValue());
+            LightFixture fixture = fixtures.get(pos);
+            if (fixture != null) {
+                rotatedFixtures.put(rotatedPos, fixture.rotated(viewDirection));
+            }
         }
-        return new BlockGrid(rotatedCells, 0, minY, 0, newWidth - 1, maxY, newDepth - 1);
+        return new BlockGrid(rotatedCells, rotatedFixtures, 0, minY, 0, newWidth - 1, maxY, newDepth - 1);
     }
 
     public String blockAt(int x, int y, int z) {
@@ -124,6 +159,16 @@ public final class BlockGrid {
     public boolean isAir(int x, int y, int z) {
         String id = blockAt(x, y, z);
         return id == null || isAir(id);
+    }
+
+    /** The torch or lantern in this cell, or null. */
+    LightFixture fixtureAt(int x, int y, int z) {
+        return fixtures.get(new BlockPos(x, y, z));
+    }
+
+    /** Whether the faces of neighbouring blocks show through this cell. */
+    boolean isSeeThrough(int x, int y, int z) {
+        return isAir(x, y, z) || fixtureAt(x, y, z) != null;
     }
 
     public int width() {

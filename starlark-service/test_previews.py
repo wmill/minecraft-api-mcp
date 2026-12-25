@@ -483,3 +483,54 @@ def test_short_grass_gets_the_grass_colour():
     structure = Structure(grid.shape, ["minecraft:short_grass"], grid)
     grass = Structure(grid.shape, ["minecraft:grass"], grid)
     assert render.palette_rgb(structure).tolist() == render.palette_rgb(grass).tolist()
+
+
+def _light(name, **props):
+    grid = np.zeros((1, 1, 1), dtype=np.int16)
+    structure = Structure(grid.shape, [f"minecraft:{name}"], grid)
+    return structure, render.light_fixtures(structure, [props])
+
+
+@pytest.mark.parametrize("name, glow", [
+    ("torch", ""), ("soul_wall_torch", "soul"), ("redstone_torch", "redstone"), ("copper_torch", "copper"),
+    ("lantern", ""), ("soul_lantern", "soul"), ("waxed_oxidized_copper_lantern", "copper")])
+def test_lights_have_boxes_and_glow_in_every_view(name, glow):
+    structure, fixtures = _light(name)
+    assert render.GLOW[glow] in [colour for _, colour, lit in fixtures[0] if lit]
+    assert tuple(render.palette_rgb(structure)[0]) == render.GLOW[glow]
+
+
+@pytest.mark.parametrize("name", ["sea_lantern", "jack_o_lantern", "torchflower", "stone"])
+def test_full_blocks_are_not_light_fixtures(name):
+    assert _light(name)[1] == {}
+
+
+def test_unlit_redstone_torch_does_not_glow():
+    assert not any(lit for *_, lit in _light("redstone_torch", lit="false")[1][0])
+
+
+@pytest.mark.parametrize("facing, axis, edge", [("north", 5, 16), ("south", 2, 0), ("east", 0, 0), ("west", 3, 16)])
+def test_wall_torch_touches_the_wall_behind_it(facing, axis, edge):
+    stick = _light("wall_torch", facing=facing)[1][0][0][0]
+    assert stick[axis] == edge
+
+
+def test_iso_draws_a_torch_small_and_in_front_of_what_is_behind_it():
+    # Floor of 3x3 with a torch in the middle, a tall stair to its north-west (forces half-block
+    # resolution) and a block to its east, which is nearer the camera.
+    grid = np.full((3, 2, 3), AIR, dtype=np.int16)
+    grid[:, 0, :] = 0
+    grid[1, 1, 1], grid[0, 1, 1], grid[2, 1, 1] = 1, 2, 0
+    structure = Structure(grid.shape, ["minecraft:stone", "minecraft:torch", "minecraft:oak_stairs"], grid)
+    states = [{}, {}, {"facing": "west"}]
+    scale = 16
+    img = render.render_iso(structure, grid, scale=scale, crop=False, shapes=render.block_shapes(structure, states),
+                            fixtures=render.light_fixtures(structure, states))
+
+    def pixel(x, y, z):
+        return img.getpixel((int(((x - z) * 2 + 6) * scale), int(((x + z) - 2 * y + 4) * scale)))[:3]
+
+    stone = tuple(int(v) for v in render.palette_rgb(structure)[0])
+    assert pixel(1.5, 1 + 15 / 16, 1.5) == render.GLOW[""]
+    assert pixel(1.5, 1, 1.9) == stone      # floor beside the torch, hidden when it was a full cube
+    assert pixel(2.1, 2, 1.8) == stone      # the nearer block's top is not painted over
