@@ -120,6 +120,16 @@ shadowJar {
 	from("LICENSE") {
 		rename { "${it}_${inputs.properties.archivesName}"}
 	}
+
+	// A second copy of what Fabric already loads stops the server from starting, which no unit test would notice.
+	doLast {
+		def clashing = ['org/objectweb/asm/', 'org/spongepowered/asm/', 'net/fabricmc/loader/', 'net/minecraft/']
+		new java.util.zip.ZipFile(archiveFile.get().asFile).withCloseable { jar ->
+			def found = clashing.findAll { prefix -> jar.entries().any { it.name.startsWith(prefix) } }
+			if (found) throw new GradleException("The fat jar bundles classes that Fabric provides: ${found.join(', ')}. " +
+				"Find the dependency with './gradlew dependencies --configuration shadow' and exclude it.")
+		}
+	}
 }
 
 // Minecraft is not obfuscated since 26.1, so the fat jar ships as built (no remapJar).
