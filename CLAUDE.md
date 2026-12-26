@@ -56,8 +56,9 @@ Database integration tests (`DatabaseIntegrationTest`, `BuildDatabaseIntegration
 
 1. `cp eula.txt.example eula.txt` and set `eula=true`
 2. `./download-fabric-server.sh`
-3. `./gradlew build`
-4. `docker compose up -d` (the Starlark image needs the submodules)
+3. `./gradlew dockerCompose` (the Starlark image needs the submodules)
+
+`dockerCompose` stages the current fat jar as `build/docker/mcpapi.jar` (`prepareDocker`), then runs `docker compose up -d --build`. `./gradlew build` does not refresh that jar, so before running `docker compose` or `docker build` yourself, run `./gradlew prepareDocker` or the image gets an old mod.
 
 Optional profiles: `schematics` (elasticsearch, schematic-service), `gateway` (caddy HTTPS: MCP behind the secret path `/<MCP_TOKEN>/mcp`, basic auth for the REST API and spy viewer), `spy` (spy viewer). The `mcp` service is published on localhost:3737 only and writes agent feedback to the `feedback_data` volume.
 

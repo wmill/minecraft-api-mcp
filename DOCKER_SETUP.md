@@ -64,7 +64,8 @@ cp server.properties.example server.properties
 ### Build with Docker directly
 
 ```bash
-# Build image
+# Stage the current mod jar (./gradlew build does not), then build the image
+./gradlew prepareDocker
 docker build -f minecraft.Dockerfile -t minecraft-fabric-mod .
 
 # Run container
@@ -74,8 +75,8 @@ docker run -d -p 25565:25565 -p 7070:7070 -v minecraft_data:/minecraft minecraft
 ### Using Docker Compose (Recommended)
 
 ```bash
-# Start the server with persistent volumes
-docker-compose up -d
+# Rebuild the mod and images, then start the server with persistent volumes
+./gradlew dockerCompose
 
 # View logs
 docker-compose logs -f
@@ -94,7 +95,7 @@ docker-compose down -v
 - `./gradlew dockerStop` - Stop and remove running container
 - `./gradlew dockerLogs` - View container logs
 - `./gradlew dockerPush` - Push image to registry
-- `./gradlew dockerCompose` - Start services using docker-compose
+- `./gradlew dockerCompose` - Rebuild the mod and images, then start services using docker compose
 
 ## Ports Exposed
 
