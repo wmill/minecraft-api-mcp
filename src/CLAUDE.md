@@ -66,7 +66,7 @@ Top-down terrain maps for LLM site reading (`POST /api/world/blocks/heightmap/ma
 
 - `StructureComposite` - pure overlay of a structure template on a captured region (NBT placement semantics, injected state rotation) for pre-placement previews
 - `SnapshotStore` - gzipped structure NBT per build id in `BUILD_SNAPSHOT_DIR` (default `<run dir>/build-snapshots`), capped by `BUILD_SNAPSHOT_MAX_VOLUME` voxels (default 2,000,000)
-- `RegionSnapshot` - server-thread capture/restore, the dry-run template-vs-world scan (optionally over a snapshot overlay for revision previews) and `verify` drift scan
+- `RegionSnapshot` - server-thread capture/restore (restore writes saved states exactly, with shape checks and waterlogging off, then updates only the neighbours outside the restored cells), the dry-run template-vs-world scan (optionally over a snapshot overlay for revision previews) and `verify` drift scan
 - `TemplateDrift` - pure tally for `verify_build` (match %, missing/extra/changed, top differences, samples)
 - `SnapshotRestorer` - reversible restore: persists the current region as the opposite snapshot and a pending marker before writing, so an interrupted restore blocks further undo/redo until inspected; runs on the server thread inside the area lock
 - `OverwriteTally` - pure counting/categorization for dry-run reports

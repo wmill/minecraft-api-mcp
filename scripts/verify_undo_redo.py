@@ -143,6 +143,53 @@ def main() -> None:
         assert again["undo_unavailable_reason"] == "nothing_changed", again
         post("/api/world/prefabs/door", expected=400, json={**prefabs["door"], "block_type": "minecraft:stone"})
 
+    def verify_exact_restore():
+        """Undo brings back each saved state as it was, while blocks just outside still react to the change."""
+        area = dict(start_x=2, start_y=100, start_z=20, size_x=9, size_y=5, size_z=5)
+
+        def cells():
+            return {(x, y, z): block for x, plane in enumerate(post("/api/world/blocks/chunk", json=area)["blocks"])
+                    for y, row in enumerate(plane) for z, block in enumerate(row)
+                    if block["block_name"] != "minecraft:air"}
+
+        def put(x, y, z, name, **states):
+            return post("/api/world/blocks/set", json={"start_x": 2 + x, "start_y": 100 + y, "start_z": 20 + z, "blocks": [
+                [[{"block_name": f"minecraft:{name}", "block_states": states}]]]})["build_id"]
+
+        failures = []
+
+        def check(label, setup, change, seen=lambda after: True):
+            post("/api/world/blocks/set", json={"start_x": 2, "start_y": 100, "start_z": 20, "blocks": [
+                [[{"block_name": "minecraft:air"}] * 5] * 5] * 9})
+            setup()
+            before = cells()
+            build_id = change()
+            after = cells()
+            assert after != before and seen(after), (label, after)
+            restore(build_id)
+            if cells() != before:
+                failures.append((label, "undo", before, cells()))
+            restore(build_id, True)
+            if cells() != after:
+                failures.append((label, "redo", after, cells()))
+
+        check("floating sign", lambda: put(2, 2, 2, "oak_sign"), lambda: put(2, 2, 2, "stone"))
+        check("floating wall torch", lambda: put(2, 2, 2, "wall_torch", facing="east"), lambda: put(2, 2, 2, "stone"))
+        check("fence with a kept shape", lambda: put(2, 2, 2, "oak_fence", north="true"), lambda: put(2, 2, 2, "stone"))
+        check("dry fence under water", lambda: (put(2, 1, 2, "glass"), put(1, 2, 2, "glass"), put(3, 2, 2, "glass"),
+                                                put(2, 2, 1, "glass"), put(2, 2, 3, "glass"),
+                                                put(2, 2, 2, "oak_fence", north="true")), lambda: put(2, 2, 2, "water"))
+        # The neighbour lies outside the edit, so only a shape update from the restored cell can reset it.
+        check("neighbouring fence", lambda: put(2, 2, 2, "oak_fence"), lambda: put(3, 2, 2, "stone"),
+              lambda after: after[2, 2, 2]["block_states"]["east"] == "true")
+        # A torch that needs the edited block still drops when undo takes the block away.
+        wall = put(5, 2, 2, "stone")
+        put(6, 2, 2, "wall_torch", facing="east")
+        restore(wall)
+        if (6, 2, 2) in cells():
+            failures.append(("torch on an undone wall", cells()))
+        assert not failures, failures
+
     if args.resume:
         report = json.loads(report_path.read_text())
         restore(report["build_id"], True, json={"force": True})
@@ -155,6 +202,7 @@ def main() -> None:
 
     verify_block_edits()
     verify_prefabs()
+    verify_exact_restore()
     place("minecraft:dirt", "minecraft:apple")
     baseline = blocks()
     placement = place("minecraft:stone", "minecraft:diamond")
@@ -215,7 +263,7 @@ def main() -> None:
                                      "seed": 104729, "bounds": bounds, "restart_verified": False}, indent=2))
     print("Passed: rotated placement, edits, air, chest inventory, repeated undo/redo, duplicate/concurrent requests,")
     print("area locks, overlap conflicts/force, and pending-recovery blocking,")
-    print("block edits (sparse undo/redo, conflicts, size cap), prefabs")
+    print("block edits (sparse undo/redo, conflicts, size cap), prefabs, exact restore")
     print(f"Build: {build_id}; restart the disposable server and run --resume")
 
 

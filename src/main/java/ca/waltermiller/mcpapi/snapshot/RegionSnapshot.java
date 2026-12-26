@@ -2,13 +2,16 @@ package ca.waltermiller.mcpapi.snapshot;
 
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -24,13 +27,14 @@ import net.minecraft.world.level.block.SugarCaneBlock;
 import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.templatesystem.LiquidSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 
 /** World-facing snapshot helpers. Every method must run on the server thread. */
 public final class RegionSnapshot {
-    /** Restores block updates to listeners without dropping items from replaced blocks. */
-    private static final int RESTORE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_SUPPRESS_DROPS;
+    /** Sends blocks to clients without dropping items or letting neighbours reshape each other mid-restore. */
+    private static final int RESTORE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_SUPPRESS_DROPS | Block.UPDATE_KNOWN_SHAPE;
 
     private RegionSnapshot() {}
 
@@ -82,10 +86,40 @@ public final class RegionSnapshot {
         return origin.offset(local.getIntOr(0, 0), local.getIntOr(1, 0), local.getIntOr(2, 0));
     }
 
-    /** Places a snapshot back at its minimum corner without rotation. */
-    public static boolean restore(ServerLevel world, StructureTemplate snapshot, AreaBounds bounds) {
+    /**
+     * Writes a snapshot back at its minimum corner exactly as it was captured: unsupported blocks stay, and shapes
+     * and waterlogging are not recomputed. Blocks just outside the restored cells still react to what changed.
+     */
+    public static boolean restore(ServerLevel world, CompoundTag snapshot, AreaBounds bounds) {
         BlockPos origin = min(bounds);
-        return snapshot.placeInWorld(world, origin, origin, new StructurePlaceSettings(), RandomSource.create(), RESTORE_FLAGS);
+        Map<BlockPos, BlockState> edge = new HashMap<>();
+        Predicate<BlockPos> restored = restoredCells(snapshot, bounds);
+        snapshot.getListOrEmpty("blocks").compoundStream().map(entry -> worldPos(entry, origin))
+            .filter(pos -> Arrays.stream(Direction.values()).anyMatch(side -> !restored.test(pos.relative(side))))
+            .forEach(pos -> edge.put(pos, world.getBlockState(pos)));
+        StructurePlaceSettings exact = new StructurePlaceSettings().setKnownShape(true)
+            .setLiquidSettings(LiquidSettings.IGNORE_WATERLOGGING);
+        if (!StructureNbt.load(snapshot).placeInWorld(world, origin, origin, exact, RandomSource.create(), RESTORE_FLAGS)) {
+            return false;
+        }
+        edge.forEach((pos, previous) -> {
+            BlockState now = world.getBlockState(pos);
+            if (now == previous) return;
+            for (Direction side : Direction.values()) {
+                BlockPos outside = pos.relative(side);
+                if (restored.test(outside)) continue;
+                world.neighborShapeChanged(side.getOpposite(), outside, pos, now, Block.UPDATE_CLIENTS, Block.UPDATE_LIMIT);
+                world.neighborChanged(outside, now.getBlock(), null);
+            }
+        });
+        return true;
+    }
+
+    /** Tells which positions a snapshot holds; a full cuboid needs no set of them. */
+    static Predicate<BlockPos> restoredCells(CompoundTag snapshot, AreaBounds bounds) {
+        if (snapshot.getListOrEmpty("blocks").size() < SnapshotStore.volume(bounds)) return positions(snapshot, bounds)::contains;
+        return pos -> pos.getX() >= bounds.min_x() && pos.getX() <= bounds.max_x() && pos.getY() >= bounds.min_y()
+            && pos.getY() <= bounds.max_y() && pos.getZ() >= bounds.min_z() && pos.getZ() <= bounds.max_z();
     }
 
     /** Chunk coordinates in the bounds that are not loaded; never loads or generates chunks. */

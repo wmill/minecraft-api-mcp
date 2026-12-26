@@ -35,6 +35,12 @@ class RegionSnapshotTest {
         assertThat(reduced.getIntOr("DataVersion", 0)).isEqualTo(1);
         assertThat(reduced.getListOrEmpty("blocks").getCompoundOrEmpty(1).contains("nbt")).isTrue();
         assertThat(RegionSnapshot.positions(snapshot, bounds)).hasSize(3);
+
+        // The gap between the ends is outside a sparse restore but inside a full one.
+        var middle = new BlockPos(11, 64, -5);
+        assertThat(RegionSnapshot.restoredCells(reduced, bounds)).accepts(new BlockPos(10, 64, -5)).rejects(middle);
+        assertThat(RegionSnapshot.restoredCells(snapshot, bounds)).accepts(middle)
+            .rejects(new BlockPos(13, 64, -5), new BlockPos(11, 65, -5));
     }
 
     @Test void changedSeesBlockEntityDataAndIgnoresPaletteOrder() {
