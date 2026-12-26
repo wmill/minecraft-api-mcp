@@ -5,13 +5,15 @@ import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.buildtask.Json;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import io.javalin.http.Context;
+import jakarta.servlet.ServletException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Function;
+import org.eclipse.jetty.http.BadMessageException;
 
 /** HTTP waiting is separate from the lifetime of a mutation. */
 public final class OperationHttp {
@@ -26,12 +28,20 @@ public final class OperationHttp {
         return "Invalid JSON body: " + Objects.toString(failure.getOriginalMessage(), "malformed JSON");
     }
 
-    public static void install(Javalin app, OperationRegistry registry) {
-        app.exception(OperationRegistry.Failure.class, (failure, ctx) -> ctx.status(failure.status).json(Map.of("error", failure.getMessage())));
-        app.exception(IllegalArgumentException.class, (failure, ctx) -> ctx.status(400).json(Map.of("error", failure.getMessage())));
-        app.exception(IllegalStateException.class, (failure, ctx) -> ctx.status(409).json(Map.of("error", failure.getMessage())));
-        app.exception(JsonProcessingException.class, (failure, ctx) -> ctx.status(400).json(Map.of("error", invalidJson(failure))));
-        app.beforeMatched(ctx -> {
+    public static void install(RoutesConfig routes, OperationRegistry registry) {
+        routes.exception(OperationRegistry.Failure.class, (failure, ctx) -> ctx.status(failure.status).json(Map.of("error", failure.getMessage())));
+        routes.exception(IllegalArgumentException.class, (failure, ctx) -> ctx.status(400).json(Map.of("error", failure.getMessage())));
+        routes.exception(IllegalStateException.class, (failure, ctx) -> ctx.status(409).json(Map.of("error", failure.getMessage())));
+        routes.exception(JsonProcessingException.class, (failure, ctx) -> ctx.status(400).json(Map.of("error", invalidJson(failure))));
+        routes.exception(ServletException.class, (failure, ctx) -> {
+            // Jetty reports a form it can't read (malformed, too large, too many parts) this way.
+            boolean badRequest = failure.getCause() instanceof BadMessageException;
+            Throwable reason = failure;
+            while (reason.getCause() != null) reason = reason.getCause();
+            if (!badRequest) ca.waltermiller.mcpapi.McpApiMod.LOGGER.error("Request failed", failure);
+            ctx.status(badRequest ? 400 : 500).json(Map.of("error", Objects.toString(reason.getMessage(), "Request failed")));
+        });
+        routes.beforeMatched(ctx -> {
             CURRENT.remove();
             if (!mutation(ctx)) return;
             String key = ctx.header("Idempotency-Key");
@@ -49,7 +59,7 @@ public final class OperationHttp {
             }
             CURRENT.set(current);
         });
-        app.after(ctx -> {
+        routes.after(ctx -> {
             try {
                 Current current = ctx.attribute(ENTRY);
                 if (current != null && !Boolean.TRUE.equals(ctx.attribute(ATTACHED)) && !current.operation.completion.isDone()) {
@@ -60,7 +70,7 @@ public final class OperationHttp {
                 }
             } finally { CURRENT.remove(); }
         });
-        app.get("/api/operations/{operation_id}", ctx -> {
+        routes.get("/api/operations/{operation_id}", ctx -> {
             var operation = registry.get(ctx.pathParam("operation_id"));
             if (operation == null) ctx.status(404).json(Map.of("error", "Unknown or expired operation; outcome may be unknown"));
             else {

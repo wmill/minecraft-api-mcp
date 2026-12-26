@@ -7,7 +7,7 @@ import ca.waltermiller.mcpapi.survey.SurveyOccupancy;
 import ca.waltermiller.mcpapi.survey.WorldSurveyTerrain;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import net.minecraft.server.MinecraftServer;
 
 import java.util.LinkedHashMap;
@@ -24,8 +24,8 @@ public final class SiteSurveyEndpoint {
     private record Sample(SiteSurvey.Result result, AreaBounds volume, SurveyOccupancy.Overlaps reservations,
                           Map<String, Object> ownReservation) {}
 
-    public SiteSurveyEndpoint(Javalin app, MinecraftServer server, AreaLockService locks, SurveyOccupancy occupancy) {
-        this(app, server::execute, name -> {
+    public SiteSurveyEndpoint(RoutesConfig routes, MinecraftServer server, AreaLockService locks, SurveyOccupancy occupancy) {
+        this(routes, server::execute, name -> {
             var key = WorldResolver.resolveWorldKey(name);
             var world = key == null ? null : server.getLevel(key);
             if (world == null) throw new IllegalArgumentException("Unknown world: " + name);
@@ -33,9 +33,9 @@ public final class SiteSurveyEndpoint {
         }, locks, occupancy);
     }
 
-    SiteSurveyEndpoint(Javalin app, Executor executor, Function<String, WorldTerrain> resolve,
+    SiteSurveyEndpoint(RoutesConfig routes, Executor executor, Function<String, WorldTerrain> resolve,
                        AreaLockService locks, SurveyOccupancy occupancy) {
-        app.post("/api/world/blocks/survey", ctx -> {
+        routes.post("/api/world/blocks/survey", ctx -> {
             try {
                 JsonNode body = JSON.readTree(ctx.body());
                 if (body == null || !body.isObject()) throw new IllegalArgumentException("Expected a JSON object");

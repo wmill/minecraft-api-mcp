@@ -11,7 +11,7 @@ import ca.waltermiller.mcpapi.access.VanillaAccessProbe;
 import ca.waltermiller.mcpapi.access.WorldAccessTerrain;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import net.minecraft.server.MinecraftServer;
 
 import java.util.Map;
@@ -43,8 +43,8 @@ public final class AccessCheckEndpoint {
 
     private volatile BuildLookup builds;
 
-    public AccessCheckEndpoint(Javalin app, MinecraftServer server) {
-        this(app, server::execute, name -> {
+    public AccessCheckEndpoint(RoutesConfig routes, MinecraftServer server) {
+        this(routes, server::execute, name -> {
             var key = WorldResolver.resolveWorldKey(name);
             var world = key == null ? null : server.getLevel(key);
             if (world == null) throw new AccessException("invalid_request", "Unknown world: " + name);
@@ -53,8 +53,8 @@ public final class AccessCheckEndpoint {
         });
     }
 
-    AccessCheckEndpoint(Javalin app, Executor executor, Function<String, WorldAccess> resolve) {
-        app.post("/api/world/access/check", ctx -> {
+    AccessCheckEndpoint(RoutesConfig routes, Executor executor, Function<String, WorldAccess> resolve) {
+        routes.post("/api/world/access/check", ctx -> {
             try {
                 JsonNode body;
                 try { body = JSON.readTree(ctx.body()); }

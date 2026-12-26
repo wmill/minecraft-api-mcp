@@ -3,7 +3,7 @@ package ca.waltermiller.mcpapi.endpoints;
 import ca.waltermiller.mcpapi.operation.OperationHttp;
 import ca.waltermiller.mcpapi.operation.OperationRegistry;
 
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -16,14 +16,14 @@ import java.util.concurrent.TimeoutException;
 public class MessageEndpoint extends APIEndpoint {
     private static final int TIMEOUT_SECONDS = 10;
 
-    public MessageEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger) {
-        super(app, server, logger);
+    public MessageEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger) {
+        super(routes, server, logger);
         init();
     }
 
     private void init() {
         // Send message to all players
-        app.post("/api/message/broadcast", ctx -> {
+        routes.post("/api/message/broadcast", ctx -> {
             BroadcastMessageRequest req = ctx.bodyAsClass(BroadcastMessageRequest.class);
             
             CompletableFuture<Integer> future = new CompletableFuture<>();
@@ -75,7 +75,7 @@ public class MessageEndpoint extends APIEndpoint {
         });
         
         // Send message to specific player
-        app.post("/api/message/player", ctx -> {
+        routes.post("/api/message/player", ctx -> {
             PlayerMessageRequest req = ctx.bodyAsClass(PlayerMessageRequest.class);
             
             CompletableFuture<Integer> future = new CompletableFuture<>();

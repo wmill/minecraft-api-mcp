@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javalin.Javalin;
@@ -43,9 +44,7 @@ class BlocksEndpointTest {
 
     @BeforeEach
     void setUp() {
-        app = Javalin.create(config -> config.http.defaultContentType = "application/json");
-        new BlocksEndpoint(app, mockServer, mockLogger, mockCore, null);
-        app.start(0);
+        app = TestServer.start(routes -> new BlocksEndpoint(routes, mockServer, mockLogger, mockCore, null));
         baseUrl = "http://localhost:" + app.port();
     }
 
@@ -119,13 +118,12 @@ class BlocksEndpointTest {
         assertThat(plain.get("undo_unavailable_reason").asText()).isEqualTo("snapshots_disabled");
 
         app.stop();
-        app = Javalin.create(config -> config.http.defaultContentType = "application/json");
-        var endpoint = new BlocksEndpoint(app, mockServer, mockLogger, mockCore, store);
-        app.start(0);
+        var endpoint = new java.util.concurrent.atomic.AtomicReference<BlocksEndpoint>();
+        app = TestServer.start(routes -> endpoint.set(new BlocksEndpoint(routes, mockServer, mockLogger, mockCore, store)));
         baseUrl = "http://localhost:" + app.port();
         assertThat(readJson(postSet()).get("undo_unavailable_reason").asText()).isEqualTo("build_not_recorded");
 
-        endpoint.setBuildService(builds);
+        endpoint.get().setBuildService(builds);
         JsonNode body = readJson(postSet());
         assertThat(body.get("undo_available").asBoolean()).isTrue();
         assertThat(body.get("build_id").asText()).isEqualTo(build.getId().toString());

@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 
 /**
  * Test class to verify that the refactored endpoints provide access to their core functionality
@@ -16,7 +16,7 @@ import io.javalin.Javalin;
 public class EndpointRefactoringTest {
 
     @Mock
-    private Javalin mockApp;
+    private RoutesConfig mockRoutes;
     
     @Mock
     private MinecraftServer mockServer;
@@ -32,7 +32,7 @@ public class EndpointRefactoringTest {
     @Test
     void testBlocksEndpointProvidesCore() {
         // Test that BlocksEndpoint provides access to its core functionality
-        BlocksEndpoint endpoint = new BlocksEndpoint(mockApp, mockServer, mockLogger);
+        BlocksEndpoint endpoint = new BlocksEndpoint(mockRoutes, mockServer, mockLogger);
         
         assertNotNull(endpoint.getCore(), "BlocksEndpoint should provide access to its core");
         assertTrue(endpoint.getCore() instanceof BlocksEndpointCore, "Core should be instance of BlocksEndpointCore");
@@ -41,7 +41,7 @@ public class EndpointRefactoringTest {
     @Test
     void testPrefabEndpointProvidesCore() {
         // Test that PrefabEndpoint provides access to its core functionality
-        PrefabEndpoint endpoint = new PrefabEndpoint(mockApp, mockServer, mockLogger);
+        PrefabEndpoint endpoint = new PrefabEndpoint(mockRoutes, mockServer, mockLogger);
         
         assertNotNull(endpoint.getCore(), "PrefabEndpoint should provide access to its core");
         assertTrue(endpoint.getCore() instanceof PrefabEndpointCore, "Core should be instance of PrefabEndpointCore");
@@ -50,8 +50,8 @@ public class EndpointRefactoringTest {
     @Test
     void testCoreInstancesAreIndependent() {
         // Test that different endpoint instances have independent core instances
-        BlocksEndpoint endpoint1 = new BlocksEndpoint(mockApp, mockServer, mockLogger);
-        BlocksEndpoint endpoint2 = new BlocksEndpoint(mockApp, mockServer, mockLogger);
+        BlocksEndpoint endpoint1 = new BlocksEndpoint(mockRoutes, mockServer, mockLogger);
+        BlocksEndpoint endpoint2 = new BlocksEndpoint(mockRoutes, mockServer, mockLogger);
         
         assertNotSame(endpoint1.getCore(), endpoint2.getCore(), 
                      "Different endpoint instances should have independent core instances");

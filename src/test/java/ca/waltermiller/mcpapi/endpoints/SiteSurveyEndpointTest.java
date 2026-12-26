@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.survey.SiteSurvey;
 import ca.waltermiller.mcpapi.survey.SurveyOccupancy;
@@ -25,13 +26,13 @@ class SiteSurveyEndpointTest {
     }
 
     @Test void httpContractAndValidation() throws Exception {
-        var app = Javalin.create();
-        try {
-            new SiteSurveyEndpoint(app, Runnable::run, name -> {
+        var app = TestServer.start(routes -> {
+            new SiteSurveyEndpoint(routes, Runnable::run, name -> {
                 if (name != null && !name.equals("minecraft:overworld")) throw new IllegalArgumentException("Unknown world");
                 return new SiteSurveyEndpoint.WorldTerrain("minecraft:overworld", new Terrain());
             }, new AreaLockService(), new SurveyOccupancy());
-            app.start(0);
+        });
+        try {
             var response = send(app, "{\"x1\":39,\"z1\":39,\"x2\":0,\"z2\":0}");
             assertThat(response.statusCode()).isEqualTo(200);
             var json = new ObjectMapper().readTree(response.body());
@@ -67,13 +68,11 @@ class SiteSurveyEndpointTest {
     }
 
     @Test void ownReservationIsReportedApartFromOverlaps() throws Exception {
-        var app = Javalin.create();
         var locks = new AreaLockService();
+        var app = TestServer.start(routes -> new SiteSurveyEndpoint(routes, Runnable::run,
+            name -> new SiteSurveyEndpoint.WorldTerrain("minecraft:overworld", new Terrain()),
+            locks, new SurveyOccupancy()));
         try {
-            new SiteSurveyEndpoint(app, Runnable::run,
-                name -> new SiteSurveyEndpoint.WorldTerrain("minecraft:overworld", new Terrain()),
-                locks, new SurveyOccupancy());
-            app.start(0);
             String own = (String) locks.acquire("minecraft:overworld",
                 new ca.waltermiller.mcpapi.arealock.AreaBounds(0, 60, 0, 20, 80, 20), "mine").get("lock_id");
             String other = (String) locks.acquire("minecraft:overworld",

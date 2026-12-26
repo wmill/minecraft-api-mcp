@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.buildtask.model.BoundingBox;
 import ca.waltermiller.mcpapi.buildtask.model.Build;
@@ -55,10 +56,8 @@ class BuildUndoEndpointTest {
             return null;
         }).when(server).execute(any(Runnable.class));
         SnapshotStore store = snapshotsEnabled ? new SnapshotStore(dir, 1_000) : null;
-        app = Javalin.create(config -> config.http.defaultContentType = "application/json");
-        new BuildTaskEndpoint(app, server, LoggerFactory.getLogger(BuildUndoEndpointTest.class), buildService,
-            locationQueryService, new AreaLockService(), store);
-        app.start(0);
+        app = TestServer.start(routes -> new BuildTaskEndpoint(routes, server, LoggerFactory.getLogger(BuildUndoEndpointTest.class), buildService,
+            locationQueryService, new AreaLockService(), store));
         return store;
     }
 

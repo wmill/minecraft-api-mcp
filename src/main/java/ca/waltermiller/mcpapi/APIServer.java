@@ -22,6 +22,7 @@ import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.endpoints.AreaLockEndpoint;
 import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import net.minecraft.server.MinecraftServer;
 
 import java.sql.SQLException;
@@ -55,28 +56,33 @@ public class APIServer {
                 logger.warn("Invalid api.port value '{}', falling back to {}", portOverride, DEFAULT_PORT);
             }
         }
+        // Javalin only takes routes while it is being created.
+        app = Javalin.create(config -> registerRoutes(config.routes, server, logger));
+        logger.info("Starting web server on port {}", port);
+        app.start(port);
+    }
+
+    private static void registerRoutes(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger) {
         AreaLockService locks = new AreaLockService();
         var surveyOccupancy = new ca.waltermiller.mcpapi.survey.SurveyOccupancy();
-        app = Javalin.create();
         operations = new ca.waltermiller.mcpapi.operation.OperationRegistry();
-        ca.waltermiller.mcpapi.operation.OperationHttp.install(app, operations);
-        logger.info("Web server started on port {}", port);
+        ca.waltermiller.mcpapi.operation.OperationHttp.install(routes, operations);
 
-        app.get("/api/test", ctx -> ctx.result("Server is running"));
+        routes.get("/api/test", ctx -> ctx.result("Server is running"));
 
-        new AreaLockEndpoint(app, server, locks);
+        new AreaLockEndpoint(routes, server, locks);
         markers = new ca.waltermiller.mcpapi.marker.AreaMarkerService();
-        new ca.waltermiller.mcpapi.endpoints.AreaMarkerEndpoint(app, server, markers);
+        new ca.waltermiller.mcpapi.endpoints.AreaMarkerEndpoint(routes, server, markers);
 
         // Initialize existing endpoints
-        new EntitiesEndpoint(app, server, logger);
-        new ca.waltermiller.mcpapi.endpoints.SiteSurveyEndpoint(app, server, locks, surveyOccupancy);
-        new ca.waltermiller.mcpapi.endpoints.PlotSearchEndpoint(app, server, locks, surveyOccupancy);
-        var accessEndpoint = new ca.waltermiller.mcpapi.endpoints.AccessCheckEndpoint(app, server);
-        var regionEndpoint = new ca.waltermiller.mcpapi.endpoints.RegionCaptureEndpoint(app, server);
-        new PlayersEndpoint(app, server, logger);
-        new MessageEndpoint(app, server, logger);
-        new PlayerTeleportEndpoint(app, server, logger);
+        new EntitiesEndpoint(routes, server, logger);
+        new ca.waltermiller.mcpapi.endpoints.SiteSurveyEndpoint(routes, server, locks, surveyOccupancy);
+        new ca.waltermiller.mcpapi.endpoints.PlotSearchEndpoint(routes, server, locks, surveyOccupancy);
+        var accessEndpoint = new ca.waltermiller.mcpapi.endpoints.AccessCheckEndpoint(routes, server);
+        var regionEndpoint = new ca.waltermiller.mcpapi.endpoints.RegionCaptureEndpoint(routes, server);
+        new PlayersEndpoint(routes, server, logger);
+        new MessageEndpoint(routes, server, logger);
+        new PlayerTeleportEndpoint(routes, server, logger);
         SnapshotStore snapshots = null;
         try {
             snapshots = SnapshotStore.fromEnvironment(
@@ -85,15 +91,15 @@ public class APIServer {
         } catch (IllegalArgumentException e) {
             logger.warn("Undo snapshots disabled: {}", e.getMessage());
         }
-        BlocksEndpoint blocksEndpoint = new BlocksEndpoint(app, server, logger, locks, snapshots);
-        NBTStructureEndpoint nbtEndpoint = new NBTStructureEndpoint(app, server, logger, locks, surveyOccupancy, snapshots);
-        PrefabEndpoint prefabEndpoint = new PrefabEndpoint(app, server, logger, locks, snapshots);
-        new RainFireEndpoint(app, server, logger, locks);
-        TerrainSmoothEndpoint terrainEndpoint = new TerrainSmoothEndpoint(app, server, logger, locks, surveyOccupancy, snapshots);
+        BlocksEndpoint blocksEndpoint = new BlocksEndpoint(routes, server, logger, locks, snapshots);
+        NBTStructureEndpoint nbtEndpoint = new NBTStructureEndpoint(routes, server, logger, locks, surveyOccupancy, snapshots);
+        PrefabEndpoint prefabEndpoint = new PrefabEndpoint(routes, server, logger, locks, snapshots);
+        new RainFireEndpoint(routes, server, logger, locks);
+        TerrainSmoothEndpoint terrainEndpoint = new TerrainSmoothEndpoint(routes, server, logger, locks, surveyOccupancy, snapshots);
 
         // Initialize build task management system
         try {
-            initializeBuildTaskSystem(app, server, logger, blocksEndpoint, prefabEndpoint, nbtEndpoint, terrainEndpoint, locks, surveyOccupancy, snapshots,
+            initializeBuildTaskSystem(routes, server, logger, blocksEndpoint, prefabEndpoint, nbtEndpoint, terrainEndpoint, locks, surveyOccupancy, snapshots,
                 accessEndpoint, regionEndpoint);
         } catch (SQLException | RuntimeException e) {
             logger.error("Failed to initialize build task system", e);
@@ -101,10 +107,9 @@ public class APIServer {
             logger.warn("Build task management endpoints will not be available");
             DatabaseManager.getInstance().shutdown();
         }
-        app.start(port);
     }
     
-    private static void initializeBuildTaskSystem(Javalin app, MinecraftServer server, org.slf4j.Logger logger,
+    private static void initializeBuildTaskSystem(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger,
                                                    BlocksEndpoint blocksEndpoint, PrefabEndpoint prefabEndpoint, NBTStructureEndpoint nbtEndpoint, TerrainSmoothEndpoint terrainEndpoint,
                                                    AreaLockService locks,
                                                    ca.waltermiller.mcpapi.survey.SurveyOccupancy surveyOccupancy,
@@ -156,7 +161,7 @@ public class APIServer {
         regionEndpoint.setBuildLookup(buildLookup);
 
         // Create and register build task endpoint
-        new BuildTaskEndpoint(app, server, logger, buildService, locationQueryService,
+        new BuildTaskEndpoint(routes, server, logger, buildService, locationQueryService,
             locks, snapshots);
 
         logger.info("Build task management system initialized successfully");

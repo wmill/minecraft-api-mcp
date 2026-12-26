@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import ca.waltermiller.mcpapi.access.AccessCell;
 import ca.waltermiller.mcpapi.access.AccessException;
 import ca.waltermiller.mcpapi.access.GridTerrain;
@@ -25,14 +26,15 @@ class AccessCheckEndpointTest {
     private static final UUID REVERTED = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
     @Test void httpContractValidationAndBuildMaps() throws Exception {
-        var app = Javalin.create();
-        try {
-            var terrain = new GridTerrain().house(66, AccessCell.door(AccessCell.Openable.WOOD, false));
-            var endpoint = new AccessCheckEndpoint(app, Runnable::run, name -> {
+        var terrain = new GridTerrain().house(66, AccessCell.door(AccessCell.Openable.WOOD, false));
+        var endpoint = new java.util.concurrent.atomic.AtomicReference<AccessCheckEndpoint>();
+        var app = TestServer.start(routes -> {
+            endpoint.set(new AccessCheckEndpoint(routes, Runnable::run, name -> {
                 if (name != null && !name.equals("minecraft:overworld")) throw new AccessException("invalid_request", "Unknown world");
                 return new AccessCheckEndpoint.WorldAccess("minecraft:overworld", terrain, (box, doors) -> null);
-            });
-            app.start(0);
+            }));
+        });
+        try {
 
             String good = "{\"start\":{\"x\":10,\"y\":64,\"z\":0},\"targets\":[{\"name\":\"inside\",\"x\":0,\"y\":64,\"z\":0,"
                 + "\"via\":{\"x\":3,\"y\":64,\"z\":0}}],\"map\":{\"x1\":-3,\"y1\":63,\"z1\":-3,\"x2\":3,\"y2\":69,\"z2\":3}}";
@@ -53,7 +55,7 @@ class AccessCheckEndpointTest {
 
             String byBuild = "{\"start\":{\"x\":10,\"y\":64,\"z\":0},\"map\":{\"build_id\":\"%s\"}}";
             assertThat(code(send(app, byBuild.formatted(BUILD)))).isEqualTo("build_lookup_unavailable");
-            endpoint.setBuildLookup(id -> id.equals(BUILD)
+            endpoint.get().setBuildLookup(id -> id.equals(BUILD)
                 ? Optional.of(new AccessCheckEndpoint.BuildArea("minecraft:overworld", false, new Box(-3, 63, -3, 3, 67, 3)))
                 : id.equals(REVERTED) ? Optional.of(new AccessCheckEndpoint.BuildArea("minecraft:overworld", true, null))
                 : Optional.empty());

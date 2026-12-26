@@ -19,7 +19,7 @@ import ca.waltermiller.mcpapi.snapshot.RegionSnapshot;
 import ca.waltermiller.mcpapi.snapshot.RestoreConflicts;
 import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import ca.waltermiller.mcpapi.snapshot.SnapshotRestorer;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import io.javalin.http.Context;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -49,17 +49,17 @@ public class BuildTaskEndpoint extends APIEndpoint {
     private final AreaLockService locks;
     private final SnapshotStore snapshots;
 
-    public BuildTaskEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger,
+    public BuildTaskEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger,
                            BuildService buildService, LocationQueryService locationQueryService) {
-        this(app, server, logger, buildService, locationQueryService,
+        this(routes, server, logger, buildService, locationQueryService,
             new AreaLockService(), null);
     }
 
     /** {@code snapshots} null disables the undo route (503). */
-    public BuildTaskEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger,
+    public BuildTaskEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger,
                            BuildService buildService, LocationQueryService locationQueryService,
                            AreaLockService locks, SnapshotStore snapshots) {
-        super(app, server, logger);
+        super(routes, server, logger);
         this.locks = locks;
         this.snapshots = snapshots;
         this.buildService = buildService;
@@ -168,7 +168,7 @@ public class BuildTaskEndpoint extends APIEndpoint {
 
     // GET /api/builds/{id} - Get build details
     private void registerGetBuild() {
-        app.get("/api/builds/{id}", ctx -> handle(ctx, "retrieving build", () -> {
+        routes.get("/api/builds/{id}", ctx -> handle(ctx, "retrieving build", () -> {
             UUID buildId = pathUuid(ctx, "id", "build ID");
             if (buildId == null) {
                 return;
@@ -221,7 +221,7 @@ public class BuildTaskEndpoint extends APIEndpoint {
 
     private void registerRestoreBuild(boolean redo) {
         String action = redo ? "redo" : "undo";
-        app.post("/api/builds/{id}/" + action, ctx -> handle(ctx, action + " build", () -> {
+        routes.post("/api/builds/{id}/" + action, ctx -> handle(ctx, action + " build", () -> {
             UUID buildId = pathUuid(ctx, "id", "build ID");
             if (buildId == null) return;
             if (snapshots == null) {
@@ -337,7 +337,7 @@ public class BuildTaskEndpoint extends APIEndpoint {
 
     // GET /api/builds/{id}/source - Provenance, placement, lineage and snapshot availability of a placement
     private void registerGetSource() {
-        app.get("/api/builds/{id}/source", ctx -> handle(ctx, "retrieving build source", () -> {
+        routes.get("/api/builds/{id}/source", ctx -> handle(ctx, "retrieving build source", () -> {
             UUID buildId = pathUuid(ctx, "id", "build ID");
             if (buildId == null) return;
             Optional<BuildService.NbtPlacement> found = buildService.getPlacementRecord(buildId);
@@ -394,7 +394,7 @@ public class BuildTaskEndpoint extends APIEndpoint {
 
     // GET /api/builds/{id}/verify - Compare a placement's saved template with the world (read-only)
     private void registerVerifyBuild() {
-        app.get("/api/builds/{id}/verify", ctx -> handle(ctx, "verifying build", () -> {
+        routes.get("/api/builds/{id}/verify", ctx -> handle(ctx, "verifying build", () -> {
             UUID buildId = pathUuid(ctx, "id", "build ID");
             if (buildId == null) return;
             if (snapshots == null) {
@@ -467,7 +467,7 @@ public class BuildTaskEndpoint extends APIEndpoint {
 
     // POST /api/builds/query-location - Query builds by location
     private void registerQueryLocation() {
-        app.post("/api/builds/query-location", ctx -> handle(ctx, "during location query", () -> {
+        routes.post("/api/builds/query-location", ctx -> handle(ctx, "during location query", () -> {
             LocationQueryService.LocationQueryRequest request =
                 ctx.bodyAsClass(LocationQueryService.LocationQueryRequest.class);
 

@@ -4,7 +4,7 @@ import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.buildtask.service.BuildService;
 import ca.waltermiller.mcpapi.operation.OperationHttp;
 import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import io.javalin.http.Context;
 import java.util.HashMap;
 import java.util.Map;
@@ -18,18 +18,18 @@ public class PrefabEndpoint extends APIEndpoint {
     private final PrefabEndpointCore core;
     private final BlockEditRecorder recorder;
 
-    public PrefabEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger) {
-        this(app, server, logger, new AreaLockService(), null);
+    public PrefabEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger) {
+        this(routes, server, logger, new AreaLockService(), null);
     }
 
-    public PrefabEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks,
+    public PrefabEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks,
                           SnapshotStore snapshots) {
-        this(app, server, logger, new PrefabEndpointCore(server, logger, locks, snapshots), snapshots);
+        this(routes, server, logger, new PrefabEndpointCore(server, logger, locks, snapshots), snapshots);
     }
 
-    PrefabEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, PrefabEndpointCore core,
+    PrefabEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger, PrefabEndpointCore core,
                    SnapshotStore snapshots) {
-        super(app, server, logger);
+        super(routes, server, logger);
         this.core = core;
         this.recorder = new BlockEditRecorder(snapshots, logger);
         init();
@@ -49,7 +49,7 @@ public class PrefabEndpoint extends APIEndpoint {
     }
 
     private void init() {
-        app.post("/api/world/prefabs/door", ctx -> {
+        routes.post("/api/world/prefabs/door", ctx -> {
             DoorRequest req = ctx.bodyAsClass(DoorRequest.class);
             place(ctx, core.placeDoor(req, ctx.header(AreaLockService.HEADER)), "place_door_line", "door placement",
                 result -> Map.of(
@@ -62,7 +62,7 @@ public class PrefabEndpoint extends APIEndpoint {
                 ));
         });
 
-        app.post("/api/world/prefabs/stairs", ctx -> {
+        routes.post("/api/world/prefabs/stairs", ctx -> {
             StairRequest req = ctx.bodyAsClass(StairRequest.class);
             place(ctx, core.placeStairs(req, ctx.header(AreaLockService.HEADER)), "place_stairs", "stair placement",
                 result -> Map.of(
@@ -74,7 +74,7 @@ public class PrefabEndpoint extends APIEndpoint {
                 ));
         });
 
-        app.post("/api/world/prefabs/window-pane", ctx -> {
+        routes.post("/api/world/prefabs/window-pane", ctx -> {
             WindowPaneRequest req = ctx.bodyAsClass(WindowPaneRequest.class);
             place(ctx, core.placeWindowPane(req, ctx.header(AreaLockService.HEADER)), "place_window_pane_wall", "window pane placement",
                 result -> Map.of(
@@ -86,7 +86,7 @@ public class PrefabEndpoint extends APIEndpoint {
                 ));
         });
 
-        app.post("/api/world/prefabs/torch", ctx -> {
+        routes.post("/api/world/prefabs/torch", ctx -> {
             TorchRequest req = ctx.bodyAsClass(TorchRequest.class);
             place(ctx, core.placeTorch(req, ctx.header(AreaLockService.HEADER)), "place_torch", "torch placement",
                 result -> {
@@ -104,7 +104,7 @@ public class PrefabEndpoint extends APIEndpoint {
                 });
         });
 
-        app.post("/api/world/prefabs/sign", ctx -> {
+        routes.post("/api/world/prefabs/sign", ctx -> {
             SignRequest req = ctx.bodyAsClass(SignRequest.class);
             place(ctx, core.placeSign(req, ctx.header(AreaLockService.HEADER)), "place_sign", "sign placement",
                 result -> {
@@ -125,7 +125,7 @@ public class PrefabEndpoint extends APIEndpoint {
                 });
         });
 
-        app.post("/api/world/prefabs/ladder", ctx -> {
+        routes.post("/api/world/prefabs/ladder", ctx -> {
             LadderRequest req = ctx.bodyAsClass(LadderRequest.class);
             place(ctx, core.placeLadder(req, ctx.header(AreaLockService.HEADER)), "place_ladder", "ladder placement",
                 result -> Map.of(

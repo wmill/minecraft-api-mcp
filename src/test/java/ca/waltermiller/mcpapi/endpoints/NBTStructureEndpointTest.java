@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javalin.Javalin;
@@ -33,10 +34,10 @@ class NBTStructureEndpointTest {
 
     @BeforeEach
     void start() {
-        app = Javalin.create(config -> config.http.defaultContentType = "application/json");
-        // No build service or snapshot store: provenance is still validated, revisions are unavailable.
-        new NBTStructureEndpoint(app, server, LoggerFactory.getLogger(NBTStructureEndpointTest.class), new AreaLockService());
-        app.start(0);
+        app = TestServer.start(routes -> {
+            // No build service or snapshot store: provenance is still validated, revisions are unavailable.
+            new NBTStructureEndpoint(routes, server, LoggerFactory.getLogger(NBTStructureEndpointTest.class), new AreaLockService());
+        });
     }
 
     @AfterEach

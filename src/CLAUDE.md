@@ -12,7 +12,7 @@ Loaded when working under `src/`. Repo-wide rules (Key Patterns) live in the roo
 **Location**: `src/main/java/ca/waltermiller/mcpapi/endpoints/`
 
 Most endpoints extend the `APIEndpoint` base class; the area lock, area marker, survey, plot search, access check, region capture and terrain smoothing endpoints are standalone classes. The base class provides:
-- Javalin app instance, MinecraftServer reference, and logger via constructor
+- Javalin's `RoutesConfig`, MinecraftServer reference, and logger via constructor. Javalin 7 only takes routes while the app is being created, so `APIServer.registerRoutes` builds every endpoint inside `Javalin.create`; tests use `TestServer.start(routes -> ...)`
 - `respond(ctx, future, timeout, ...)` — shared async responder that waits on a `CompletableFuture`. For tracked edits it delegates to `OperationHttp.respond` and uses the result's `OperationResult.failureStatus()` (result records carry an explicit 400 for validation failures); otherwise it maps validation failures to 400 via the `isClientError` message-prefix heuristic and everything else to 500
 - Route registration happens in each endpoint's private `init()` method
 

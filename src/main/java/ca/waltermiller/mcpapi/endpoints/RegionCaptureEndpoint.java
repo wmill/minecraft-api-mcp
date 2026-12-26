@@ -7,7 +7,7 @@ import ca.waltermiller.mcpapi.endpoints.AccessCheckEndpoint.BuildArea;
 import ca.waltermiller.mcpapi.endpoints.AccessCheckEndpoint.BuildLookup;
 import ca.waltermiller.mcpapi.endpoints.RegionCaptureRequest.RegionException;
 import ca.waltermiller.mcpapi.snapshot.RegionSnapshot;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import ca.waltermiller.mcpapi.snapshot.StructureComposite;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -63,8 +63,8 @@ public final class RegionCaptureEndpoint {
 
     private volatile BuildLookup builds;
 
-    public RegionCaptureEndpoint(Javalin app, MinecraftServer server) {
-        this(app, server::execute, name -> {
+    public RegionCaptureEndpoint(RoutesConfig routes, MinecraftServer server) {
+        this(routes, server::execute, name -> {
             var key = WorldResolver.resolveWorldKey(name);
             ServerLevel world = key == null ? null : server.getLevel(key);
             if (world == null) throw new RegionException(400, "invalid_request", "Unknown world: " + name);
@@ -103,8 +103,8 @@ public final class RegionCaptureEndpoint {
         }, RegionCaptureRequest.maxVolumeFromEnv());
     }
 
-    RegionCaptureEndpoint(Javalin app, Executor executor, Function<String, WorldRegion> resolve, long maxVolume) {
-        app.get(PATH, ctx -> {
+    RegionCaptureEndpoint(RoutesConfig routes, Executor executor, Function<String, WorldRegion> resolve, long maxVolume) {
+        routes.get(PATH, ctx -> {
             try {
                 Map<String, String> query = new HashMap<>();
                 ctx.queryParamMap().forEach((name, values) -> {
@@ -134,7 +134,7 @@ public final class RegionCaptureEndpoint {
                 ctx.status(e.status()).json(e.payload());
             }
         });
-        app.post(COMPOSITE_PATH, ctx -> {
+        routes.post(COMPOSITE_PATH, ctx -> {
             try {
                 var file = ctx.uploadedFile("nbt_file");
                 if (file == null) throw new RegionException(400, "invalid_request", "Upload the structure as nbt_file");

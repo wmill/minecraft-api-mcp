@@ -5,7 +5,7 @@ import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.buildtask.service.BuildService;
 import ca.waltermiller.mcpapi.operation.OperationHttp;
 import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
@@ -27,18 +27,18 @@ public class BlocksEndpoint extends APIEndpoint {
     private final BlocksEndpointCore core;
     private final BlockEditRecorder recorder;
 
-    public BlocksEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger) {
-        this(app, server, logger, new AreaLockService(), null);
+    public BlocksEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger) {
+        this(routes, server, logger, new AreaLockService(), null);
     }
 
-    public BlocksEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks,
+    public BlocksEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks,
                           SnapshotStore snapshots) {
-        this(app, server, logger, new BlocksEndpointCore(server, logger, locks), snapshots);
+        this(routes, server, logger, new BlocksEndpointCore(server, logger, locks), snapshots);
     }
 
-    BlocksEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, BlocksEndpointCore core,
+    BlocksEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger, BlocksEndpointCore core,
                    SnapshotStore snapshots) {
-        super(app, server, logger);
+        super(routes, server, logger);
         this.core = core;
         this.recorder = new BlockEditRecorder(snapshots, logger);
         init();
@@ -53,7 +53,7 @@ public class BlocksEndpoint extends APIEndpoint {
         // note, payload will be a JSON three-dimensional array indicating the new block values along with coordinates for where to place the block array
         // that is one set of coordinates for the block, and then a three-dimensional array of block values
         // null will be used to indicate blocks that will not be changed.
-        app.post("/api/world/blocks/set", ctx -> {
+        routes.post("/api/world/blocks/set", ctx -> {
             BlockSetRequest req = ctx.bodyAsClass(BlockSetRequest.class);
             var recorded = core.setBlocks(req, ctx.header(AreaLockService.HEADER))
                 .thenApplyAsync(r -> recorder.record(new Edited<>(r, r.edit(), null), "set_blocks"),
@@ -68,7 +68,7 @@ public class BlocksEndpoint extends APIEndpoint {
 
         // get a chunk of blocks, payload will be a JSON object with the chunk coordinates and size to grab
         // response will be a three-dimensional array of block values, plus the text of any signs in it
-        app.post("/api/world/blocks/chunk", ctx -> {
+        routes.post("/api/world/blocks/chunk", ctx -> {
             ChunkRequest req = ctx.bodyAsClass(ChunkRequest.class);
             respond(ctx, core.getChunk(req), WRITE_TIMEOUT_SECONDS, "chunk operation",
                 ChunkResult::success, ChunkResult::error,
@@ -83,7 +83,7 @@ public class BlocksEndpoint extends APIEndpoint {
         });
 
         // Get heightmap/topography for a rectangular area
-        app.post("/api/world/blocks/heightmap", ctx -> {
+        routes.post("/api/world/blocks/heightmap", ctx -> {
             HeightmapRequest req = ctx.bodyAsClass(HeightmapRequest.class);
             respond(ctx, core.getHeightmap(req), BULK_TIMEOUT_SECONDS, "heightmap operation",
                 HeightmapResult::success, HeightmapResult::error,
@@ -99,7 +99,7 @@ public class BlocksEndpoint extends APIEndpoint {
         });
 
         // Top-down relief (contours, spot heights) and surface-material maps as base64 PNGs
-        app.post("/api/world/blocks/heightmap/map", ctx -> {
+        routes.post("/api/world/blocks/heightmap/map", ctx -> {
             TerrainMapRequest req = ctx.bodyAsClass(TerrainMapRequest.class);
             String invalid = req.validate();
             if (invalid != null) {
