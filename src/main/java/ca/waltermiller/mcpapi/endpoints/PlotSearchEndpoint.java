@@ -9,7 +9,7 @@ import ca.waltermiller.mcpapi.survey.SurveyOccupancy;
 import ca.waltermiller.mcpapi.survey.WorldSurveyTerrain;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import net.minecraft.server.MinecraftServer;
 
 import java.util.ArrayList;
@@ -35,8 +35,8 @@ public final class PlotSearchEndpoint {
 
     private record Sample(String world, SiteSurvey.Column[][] columns, AreaBounds volume, List<PlotFinder.Obstacle> reserved) {}
 
-    public PlotSearchEndpoint(Javalin app, MinecraftServer server, AreaLockService locks, SurveyOccupancy occupancy) {
-        this(app, server::execute, name -> {
+    public PlotSearchEndpoint(RoutesConfig routes, MinecraftServer server, AreaLockService locks, SurveyOccupancy occupancy) {
+        this(routes, server::execute, name -> {
             var key = WorldResolver.resolveWorldKey(name);
             var world = key == null ? null : server.getLevel(key);
             if (world == null) throw new IllegalArgumentException("Unknown world: " + name);
@@ -44,9 +44,9 @@ public final class PlotSearchEndpoint {
         }, locks, occupancy);
     }
 
-    PlotSearchEndpoint(Javalin app, Executor executor, Function<String, WorldTerrain> resolve,
+    PlotSearchEndpoint(RoutesConfig routes, Executor executor, Function<String, WorldTerrain> resolve,
                        AreaLockService locks, SurveyOccupancy occupancy) {
-        app.post(PATH, ctx -> {
+        routes.post(PATH, ctx -> {
             try {
                 JsonNode body = JSON.readTree(ctx.body());
                 if (body == null || !body.isObject()) throw new IllegalArgumentException("Expected a JSON object");

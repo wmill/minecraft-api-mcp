@@ -3,7 +3,7 @@ package ca.waltermiller.mcpapi.endpoints;
 import ca.waltermiller.mcpapi.operation.OperationHttp;
 import ca.waltermiller.mcpapi.operation.OperationRegistry;
 
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
@@ -28,13 +28,13 @@ import java.util.concurrent.CompletableFuture;
 public class EntitiesEndpoint extends APIEndpoint {
     private static final int TIMEOUT_SECONDS = 5;
 
-    public EntitiesEndpoint(Javalin app, MinecraftServer server, Logger logger) {
-        super(app, server, logger);
+    public EntitiesEndpoint(RoutesConfig routes, MinecraftServer server, Logger logger) {
+        super(routes, server, logger);
         init();
     }
 
     private void init() {
-        app.get("/api/world/entities", ctx -> {
+        routes.get("/api/world/entities", ctx -> {
             var entityInfos = BuiltInRegistries.ENTITY_TYPE.stream()
                     .map(type -> new EntityInfo(
                             BuiltInRegistries.ENTITY_TYPE.getKey(type).toString(),
@@ -42,7 +42,7 @@ public class EntitiesEndpoint extends APIEndpoint {
                     .toList();
             ctx.json(entityInfos);
         });
-        app.post("/api/world/entities/spawn", ctx -> {
+        routes.post("/api/world/entities/spawn", ctx -> {
             EntitySpawnRequest req = ctx.bodyAsClass(EntitySpawnRequest.class);
 
             int total;

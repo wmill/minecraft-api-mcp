@@ -43,8 +43,13 @@ dependencies {
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
 	// Javalin is a web framework for Java and Kotlin.
-	implementation 'io.javalin:javalin:6.7.0'
-	shadow 'io.javalin:javalin:6.7.0'
+	implementation 'io.javalin:javalin:7.3.0'
+	shadow 'io.javalin:javalin:7.3.0'
+	// Jetty's annotation scanning (for WAR deployments, unused here) brings its own ASM. Bundled in the fat jar,
+	// that clashes with the ASM Fabric's mixins use and the server fails to start.
+	[configurations.implementation, configurations.shadow].each {
+		it.exclude group: 'org.eclipse.jetty.ee10', module: 'jetty-ee10-annotations'
+	}
 
 	// add in jackson-databind
 	implementation 'com.fasterxml.jackson.core:jackson-databind:2.18.2'
@@ -63,7 +68,6 @@ dependencies {
 	testImplementation 'org.mockito:mockito-core:5.25.0'
 	testImplementation 'org.mockito:mockito-junit-jupiter:5.25.0'
 	testImplementation 'org.assertj:assertj-core:3.24.2'
-	testImplementation 'io.javalin:javalin-testtools:6.7.0'
 	testImplementation 'net.bytebuddy:byte-buddy:1.18.17'
 }
 

@@ -21,7 +21,7 @@ import ca.waltermiller.mcpapi.terrain.WorldTerrainAccess;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import io.javalin.http.Context;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
@@ -127,9 +127,9 @@ public final class TerrainSmoothEndpoint {
     private final Logger logger;
     private volatile BuildService buildService;
 
-    public TerrainSmoothEndpoint(Javalin app, MinecraftServer server, Logger logger, AreaLockService locks,
+    public TerrainSmoothEndpoint(RoutesConfig routes, MinecraftServer server, Logger logger, AreaLockService locks,
                                  SurveyOccupancy occupancy, SnapshotStore snapshots) {
-        this(app, server::execute, name -> {
+        this(routes, server::execute, name -> {
             var key = WorldResolver.resolveWorldKey(name);
             var world = key == null ? null : server.getLevel(key);
             if (world == null) throw new RequestException("Unknown world: " + name);
@@ -137,7 +137,7 @@ public final class TerrainSmoothEndpoint {
         }, locks, occupancy, snapshots, logger);
     }
 
-    TerrainSmoothEndpoint(Javalin app, Executor serverThread, Function<String, Target> resolve, AreaLockService locks,
+    TerrainSmoothEndpoint(RoutesConfig routes, Executor serverThread, Function<String, Target> resolve, AreaLockService locks,
                           SurveyOccupancy occupancy, SnapshotStore snapshots, Logger logger) {
         this.serverThread = serverThread;
         this.resolve = resolve;
@@ -145,7 +145,7 @@ public final class TerrainSmoothEndpoint {
         this.occupancy = occupancy;
         this.snapshots = snapshots;
         this.logger = logger;
-        app.post("/api/world/terrain/smooth", this::smooth);
+        routes.post("/api/world/terrain/smooth", this::smooth);
     }
 
     public void setBuildService(BuildService buildService) {

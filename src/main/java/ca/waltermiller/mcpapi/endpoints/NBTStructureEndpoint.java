@@ -18,7 +18,7 @@ import ca.waltermiller.mcpapi.snapshot.RegionSnapshot;
 import ca.waltermiller.mcpapi.snapshot.RestoreConflicts;
 import ca.waltermiller.mcpapi.snapshot.SnapshotStore;
 import ca.waltermiller.mcpapi.survey.SurveyOccupancy;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import io.javalin.http.Context;
 import io.javalin.http.UploadedFile;
 import net.minecraft.core.BlockPos;
@@ -59,18 +59,18 @@ public class NBTStructureEndpoint extends APIEndpoint {
 
     private BuildService buildService;
 
-    public NBTStructureEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger) {
-        this(app, server, logger, new AreaLockService());
+    public NBTStructureEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger) {
+        this(routes, server, logger, new AreaLockService());
     }
 
-    public NBTStructureEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks) {
-        this(app, server, logger, locks, null, null);
+    public NBTStructureEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks) {
+        this(routes, server, logger, locks, null, null);
     }
 
     /** {@code snapshots} null disables undo snapshots; {@code occupancy} null omits build overlaps from dry runs. */
-    public NBTStructureEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks,
+    public NBTStructureEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks,
                                 SurveyOccupancy occupancy, SnapshotStore snapshots) {
-        super(app, server, logger);
+        super(routes, server, logger);
         this.locks = locks;
         this.occupancy = occupancy;
         this.snapshots = snapshots;
@@ -82,7 +82,7 @@ public class NBTStructureEndpoint extends APIEndpoint {
     }
 
     private void init() {
-        app.post("/api/world/structure/place", this::placeStructure);
+        routes.post("/api/world/structure/place", this::placeStructure);
     }
 
     public boolean isGzipped(byte[] data) {

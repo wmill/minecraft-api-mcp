@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import ca.waltermiller.mcpapi.access.PlayerAccessSearch.Box;
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.endpoints.RegionCaptureRequest.RegionException;
@@ -33,23 +34,24 @@ class RegionCaptureEndpointTest {
     private static final byte[] NBT = {0x1f, (byte) 0x8b, 1, 2, 3};
 
     @Test void capturesCuboidsAndBuilds() throws Exception {
-        var app = Javalin.create();
         List<AreaBounds> captured = new ArrayList<>();
-        try {
-            var reader = new RegionCaptureEndpoint.RegionReader() {
-                @Override public List<Map<String, Integer>> missingChunks(AreaBounds bounds) {
-                    return bounds.max_x() > 1000 ? List.of(Map.of("x", 63, "z", 0)) : List.of();
-                }
-                @Override public byte[] capture(AreaBounds bounds) { captured.add(bounds); return NBT; }
-                @Override public byte[] composite(AreaBounds bounds, CompoundTag template, RegionCaptureRequest.Proposal proposal) {
-                    throw new AssertionError("not a composite");
-                }
-            };
-            var endpoint = new RegionCaptureEndpoint(app, Runnable::run, name -> {
+        var reader = new RegionCaptureEndpoint.RegionReader() {
+            @Override public List<Map<String, Integer>> missingChunks(AreaBounds bounds) {
+                return bounds.max_x() > 1000 ? List.of(Map.of("x", 63, "z", 0)) : List.of();
+            }
+            @Override public byte[] capture(AreaBounds bounds) { captured.add(bounds); return NBT; }
+            @Override public byte[] composite(AreaBounds bounds, CompoundTag template, RegionCaptureRequest.Proposal proposal) {
+                throw new AssertionError("not a composite");
+            }
+        };
+        var endpoint = new java.util.concurrent.atomic.AtomicReference<RegionCaptureEndpoint>();
+        var app = TestServer.start(routes -> {
+            endpoint.set(new RegionCaptureEndpoint(routes, Runnable::run, name -> {
                 if (name != null && !name.equals("minecraft:overworld")) throw new RegionException(400, "invalid_request", "Unknown world");
                 return new RegionCaptureEndpoint.WorldRegion("minecraft:overworld", -64, 319, reader);
-            }, 10_000);
-            app.start(0);
+            }, 10_000));
+        });
+        try {
 
             var ok = get(app, "x1=0&y1=60&z1=0&x2=9&y2=69&z2=9");
             assertThat(ok.statusCode()).isEqualTo(200);
@@ -66,7 +68,7 @@ class RegionCaptureEndpointTest {
 
             String byBuild = "build_id=" + BUILD;
             assertError(get(app, byBuild), 503, "builds_unavailable");
-            endpoint.setBuildLookup(id -> id.equals(BUILD)
+            endpoint.get().setBuildLookup(id -> id.equals(BUILD)
                 ? Optional.of(new AccessCheckEndpoint.BuildArea("minecraft:overworld", false, new Box(0, 64, 0, 9, 70, 9)))
                 : id.equals(REVERTED) ? Optional.of(new AccessCheckEndpoint.BuildArea("minecraft:overworld", true, new Box(0, 64, 0, 1, 64, 1)))
                 : id.equals(NO_BOUNDS) ? Optional.of(new AccessCheckEndpoint.BuildArea("minecraft:overworld", false, null))
@@ -83,23 +85,21 @@ class RegionCaptureEndpointTest {
     }
 
     @Test void compositesAProposedPlacement() throws Exception {
-        var app = Javalin.create();
         List<Object[]> calls = new ArrayList<>();
+        var reader = new RegionCaptureEndpoint.RegionReader() {
+            @Override public List<Map<String, Integer>> missingChunks(AreaBounds bounds) {
+                return bounds.min_x() < -1000 ? List.of(Map.of("x", -63, "z", 0)) : List.of();
+            }
+            @Override public byte[] capture(AreaBounds bounds) { throw new AssertionError("not a capture"); }
+            @Override public byte[] composite(AreaBounds bounds, CompoundTag template, RegionCaptureRequest.Proposal proposal) {
+                calls.add(new Object[] {bounds, template, proposal});
+                return NBT;
+            }
+            @Override public int surfaceTop(AreaBounds bounds) { return bounds.min_x() == 50 ? 120 : 75; }
+        };
+        var app = TestServer.start(routes -> new RegionCaptureEndpoint(routes, Runnable::run,
+            name -> new RegionCaptureEndpoint.WorldRegion("minecraft:overworld", -64, 319, reader), 100_000));
         try {
-            var reader = new RegionCaptureEndpoint.RegionReader() {
-                @Override public List<Map<String, Integer>> missingChunks(AreaBounds bounds) {
-                    return bounds.min_x() < -1000 ? List.of(Map.of("x", -63, "z", 0)) : List.of();
-                }
-                @Override public byte[] capture(AreaBounds bounds) { throw new AssertionError("not a capture"); }
-                @Override public byte[] composite(AreaBounds bounds, CompoundTag template, RegionCaptureRequest.Proposal proposal) {
-                    calls.add(new Object[] {bounds, template, proposal});
-                    return NBT;
-                }
-                @Override public int surfaceTop(AreaBounds bounds) { return bounds.min_x() == 50 ? 120 : 75; }
-            };
-            new RegionCaptureEndpoint(app, Runnable::run,
-                name -> new RegionCaptureEndpoint.WorldRegion("minecraft:overworld", -64, 319, reader), 100_000);
-            app.start(0);
             byte[] template = template(3, 2, 2);
 
             var ok = post(app, template, Map.of("x", "10", "y", "64", "z", "20", "rotation", "clockwise_90"));

@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.survey.SiteSurvey;
@@ -34,12 +35,10 @@ class PlotSearchEndpointTest {
     }
 
     @Test void findsPlotsAvoidingReservationsAndReportsTheSearch() throws Exception {
-        var app = Javalin.create();
         var locks = new AreaLockService();
+        var app = TestServer.start(routes -> new PlotSearchEndpoint(routes, Runnable::run,
+            name -> new SiteSurveyEndpoint.WorldTerrain("minecraft:overworld", new Terrain()), locks, new SurveyOccupancy()));
         try {
-            new PlotSearchEndpoint(app, Runnable::run,
-                name -> new SiteSurveyEndpoint.WorldTerrain("minecraft:overworld", new Terrain()), locks, new SurveyOccupancy());
-            app.start(0);
             String own = (String) locks.acquire("minecraft:overworld", new AreaBounds(30, 60, 0, 39, 80, 39), "mine").get("lock_id");
 
             var json = post(app, "{\"x1\":0,\"z1\":0,\"x2\":39,\"z2\":19,\"width\":6,\"length\":4,\"limit\":3}");
@@ -81,11 +80,9 @@ class PlotSearchEndpointTest {
     }
 
     @Test void validationAndUnloadedAreas() throws Exception {
-        var app = Javalin.create();
+        var app = TestServer.start(routes -> new PlotSearchEndpoint(routes, Runnable::run,
+            name -> new SiteSurveyEndpoint.WorldTerrain("minecraft:overworld", new Terrain()), new AreaLockService(), new SurveyOccupancy()));
         try {
-            new PlotSearchEndpoint(app, Runnable::run,
-                name -> new SiteSurveyEndpoint.WorldTerrain("minecraft:overworld", new Terrain()), new AreaLockService(), new SurveyOccupancy());
-            app.start(0);
             for (String body : new String[] {
                 "{}", "[]", "{\"x1\":0,\"z1\":0,\"x2\":9,\"z2\":9}",
                 "{\"x1\":0,\"z1\":0,\"x2\":300,\"z2\":300,\"width\":5,\"length\":5}",

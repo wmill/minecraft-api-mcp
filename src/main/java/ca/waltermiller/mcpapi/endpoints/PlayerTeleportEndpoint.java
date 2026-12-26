@@ -3,7 +3,7 @@ package ca.waltermiller.mcpapi.endpoints;
 import ca.waltermiller.mcpapi.operation.OperationHttp;
 import ca.waltermiller.mcpapi.operation.OperationRegistry;
 
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import io.javalin.http.Context;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -16,13 +16,13 @@ import java.util.concurrent.TimeUnit;
 
 public class PlayerTeleportEndpoint extends APIEndpoint {
     
-    public PlayerTeleportEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger) {
-        super(app, server, logger);
+    public PlayerTeleportEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger) {
+        super(routes, server, logger);
         init();
     }
 
     private void init() {
-        app.post("/api/players/teleport", this::teleportPlayer);
+        routes.post("/api/players/teleport", this::teleportPlayer);
     }
     
     private void teleportPlayer(Context ctx) {

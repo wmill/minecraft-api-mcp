@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,12 +30,12 @@ class AreaLockEndpointTest {
 
     @BeforeEach
     void start() {
-        app = Javalin.create();
-        new AreaLockEndpoint(app, serverThread, value -> {
-            if (value == null || value.equals("overworld") || value.equals("minecraft:overworld")) return "minecraft:overworld";
-            throw new IllegalArgumentException("Unknown world");
-        }, new AreaLockService(Clock.systemUTC(), Duration.ofMinutes(15)));
-        app.start(0);
+        app = TestServer.start(routes -> {
+            new AreaLockEndpoint(routes, serverThread, value -> {
+                if (value == null || value.equals("overworld") || value.equals("minecraft:overworld")) return "minecraft:overworld";
+                throw new IllegalArgumentException("Unknown world");
+            }, new AreaLockService(Clock.systemUTC(), Duration.ofMinutes(15)));
+        });
         base = "http://localhost:" + app.port();
     }
 

@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.terrain.GroundColumn;
@@ -48,14 +49,14 @@ class TerrainSmoothEndpointTest {
     private Javalin app;
 
     @BeforeEach void start() {
-        app = Javalin.create();
-        new TerrainSmoothEndpoint(app, Runnable::run, name -> {
-            if (name != null && !name.equals("minecraft:overworld")) {
-                throw new TerrainSmoothEndpoint.RequestException("Unknown world: " + name);
-            }
-            return new TerrainSmoothEndpoint.Target("minecraft:overworld", terrain);
-        }, locks, null, null, LoggerFactory.getLogger("test"));
-        app.start(0);
+        app = TestServer.start(routes -> {
+            new TerrainSmoothEndpoint(routes, Runnable::run, name -> {
+                if (name != null && !name.equals("minecraft:overworld")) {
+                    throw new TerrainSmoothEndpoint.RequestException("Unknown world: " + name);
+                }
+                return new TerrainSmoothEndpoint.Target("minecraft:overworld", terrain);
+            }, locks, null, null, LoggerFactory.getLogger("test"));
+        });
     }
 
     @AfterEach void stop() { app.stop(); }

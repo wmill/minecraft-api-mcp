@@ -7,7 +7,7 @@ import ca.waltermiller.mcpapi.preview.WorldBlockSink;
 import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import ca.waltermiller.mcpapi.arealock.AreaLockException;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -28,18 +28,18 @@ public class RainFireEndpoint extends APIEndpoint {
     private static final int MAX_RADIUS = 56;
     private static final int TIMEOUT_SECONDS = 30;
 
-    public RainFireEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger) {
-        this(app, server, logger, new AreaLockService());
+    public RainFireEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger) {
+        this(routes, server, logger, new AreaLockService());
     }
 
-    public RainFireEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks) {
-        super(app, server, logger);
+    public RainFireEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger, AreaLockService locks) {
+        super(routes, server, logger);
         this.locks = locks;
         init();
     }
 
     private void init() {
-        app.post("/api/world/effects/rain-fire", ctx -> {
+        routes.post("/api/world/effects/rain-fire", ctx -> {
             RainFireRequest req = ctx.bodyAsClass(RainFireRequest.class);
 
             if (req.radius <= 0 || req.radius > MAX_RADIUS) {

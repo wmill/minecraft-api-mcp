@@ -6,7 +6,7 @@ import ca.waltermiller.mcpapi.operation.OperationRegistry;
 import ca.waltermiller.mcpapi.marker.AreaMarkerService;
 import ca.waltermiller.mcpapi.marker.MarkerSpec;
 import com.fasterxml.jackson.databind.JsonNode;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import io.javalin.http.Context;
 import net.minecraft.server.MinecraftServer;
 
@@ -16,8 +16,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 public final class AreaMarkerEndpoint {
-    public AreaMarkerEndpoint(Javalin app, MinecraftServer server, AreaMarkerService markers) {
-        app.post("/api/world/markers", ctx -> {
+    public AreaMarkerEndpoint(RoutesConfig routes, MinecraftServer server, AreaMarkerService markers) {
+        routes.post("/api/world/markers", ctx -> {
             JsonNode body = ctx.bodyAsClass(JsonNode.class);
             try {
                 if (body == null || !body.isObject()) throw new IllegalArgumentException("Expected a JSON object");
@@ -45,7 +45,7 @@ public final class AreaMarkerEndpoint {
                 ctx.status(400).json(Map.of("success", false, "error", e.getMessage()));
             }
         });
-        app.delete("/api/world/markers/{marker_id}", ctx -> {
+        routes.delete("/api/world/markers/{marker_id}", ctx -> {
             String id = ctx.pathParam("marker_id");
             respond(ctx, server, () -> markers.remove(id));
         });

@@ -7,7 +7,7 @@ import ca.waltermiller.mcpapi.arealock.AreaBounds;
 import ca.waltermiller.mcpapi.arealock.AreaLockException;
 import ca.waltermiller.mcpapi.arealock.AreaLockService;
 import com.fasterxml.jackson.databind.JsonNode;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import io.javalin.http.Context;
 import net.minecraft.server.MinecraftServer;
 
@@ -21,12 +21,12 @@ import java.util.function.Supplier;
 public final class AreaLockEndpoint {
     private static final String[] COORDINATES = {"min_x", "min_y", "min_z", "max_x", "max_y", "max_z"};
 
-    public AreaLockEndpoint(Javalin app, MinecraftServer server, AreaLockService locks) {
-        this(app, server::execute, value -> world(server, value), locks);
+    public AreaLockEndpoint(RoutesConfig routes, MinecraftServer server, AreaLockService locks) {
+        this(routes, server::execute, value -> world(server, value), locks);
     }
 
-    AreaLockEndpoint(Javalin app, Executor executor, Function<String, String> resolveWorld, AreaLockService locks) {
-        app.post("/api/area-locks", ctx -> {
+    AreaLockEndpoint(RoutesConfig routes, Executor executor, Function<String, String> resolveWorld, AreaLockService locks) {
+        routes.post("/api/area-locks", ctx -> {
             String payload = ctx.body();
             respond(ctx, executor, () -> {
                 JsonNode body = body(payload);
@@ -35,7 +35,7 @@ public final class AreaLockEndpoint {
                 return locks.acquire(resolveWorld.apply(body.path("world").asText(null)), bounds, body.path("label").asText(""));
             });
         });
-        app.patch("/api/area-locks/{lock_id}", ctx -> {
+        routes.patch("/api/area-locks/{lock_id}", ctx -> {
             String payload = ctx.body();
             String id = ctx.pathParam("lock_id");
             respond(ctx, executor, () -> {
@@ -44,14 +44,14 @@ public final class AreaLockEndpoint {
                 return locks.update(id, bounds(body.get("bounds")));
             });
         });
-        app.delete("/api/area-locks/{lock_id}", ctx -> {
+        routes.delete("/api/area-locks/{lock_id}", ctx -> {
             String id = ctx.pathParam("lock_id");
             respond(ctx, executor, () -> {
                 locks.release(id);
                 return Map.of("success", true);
             });
         });
-        app.get("/api/area-locks", ctx -> respond(ctx, executor, () -> {
+        routes.get("/api/area-locks", ctx -> respond(ctx, executor, () -> {
             String filter = ctx.queryParam("world");
             int[] coordinates = new int[6];
             int count = 0;

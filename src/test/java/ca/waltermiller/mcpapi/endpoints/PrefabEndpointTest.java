@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -40,13 +41,13 @@ class PrefabEndpointTest {
         var edit = new BlockEdit("minecraft:overworld", new AreaBounds(4, 60, 8, 4, 61, 8), 2, "minecraft:oak_door",
             new CompoundTag(), new CompoundTag());
         var placed = new DoorResult(true, null, "minecraft:overworld", 1, "north", "left", false);
-        Javalin app = Javalin.create();
         var operations = new OperationRegistry();
-        OperationHttp.install(app, operations);
-        try {
-            var endpoint = new PrefabEndpoint(app, mock(MinecraftServer.class), LoggerFactory.getLogger("test"), core, store);
+        Javalin app = TestServer.start(routes -> {
+            OperationHttp.install(routes, operations);
+            var endpoint = new PrefabEndpoint(routes, mock(MinecraftServer.class), LoggerFactory.getLogger("test"), core, store);
             endpoint.setBuildService(builds);
-            app.start(0);
+        });
+        try {
             port = app.port();
 
             JsonNode body = door(200, new Edited<>(placed, edit, null));

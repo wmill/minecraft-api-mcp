@@ -1,5 +1,6 @@
 package ca.waltermiller.mcpapi.endpoints;
 
+import ca.waltermiller.mcpapi.TestServer;
 import ca.waltermiller.mcpapi.buildtask.model.Build;
 import ca.waltermiller.mcpapi.buildtask.model.BuildTask;
 import ca.waltermiller.mcpapi.buildtask.model.TaskType;
@@ -48,10 +49,8 @@ class BuildTaskEndpointTest {
 
     @BeforeEach
     void setUp() {
-        app = Javalin.create(config -> config.http.defaultContentType = "application/json");
-        new BuildTaskEndpoint(app, mockServer, LoggerFactory.getLogger(BuildTaskEndpointTest.class),
-            buildService, locationQueryService);
-        app.start(0);
+        app = TestServer.start(routes -> new BuildTaskEndpoint(routes, mockServer, LoggerFactory.getLogger(BuildTaskEndpointTest.class),
+            buildService, locationQueryService));
         baseUrl = "http://localhost:" + app.port();
     }
 

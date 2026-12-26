@@ -1,7 +1,7 @@
 package ca.waltermiller.mcpapi.endpoints;
 
 import ca.waltermiller.mcpapi.arealock.AreaLockException;
-import io.javalin.Javalin;
+import io.javalin.config.RoutesConfig;
 import io.javalin.http.Context;
 import net.minecraft.server.MinecraftServer;
 
@@ -13,12 +13,12 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 public class APIEndpoint {
-    protected Javalin app;
+    protected RoutesConfig routes;
     protected MinecraftServer server;
     protected org.slf4j.Logger LOGGER;
 
-    public APIEndpoint(Javalin app, MinecraftServer server, org.slf4j.Logger logger) {
-        this.app = app;
+    public APIEndpoint(RoutesConfig routes, MinecraftServer server, org.slf4j.Logger logger) {
+        this.routes = routes;
         this.server = server;
         this.LOGGER = logger;
     }
